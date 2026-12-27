@@ -15,6 +15,9 @@ let chartMode = "line";
 let currentAnalysis = null;
 let screenshotUrl = null;
 let analysisSequence = 0;
+let alertTimer = null;
+let alertMonitoring = false;
+let lastAlertCandleTime = null;
 
 const intervals = new Set(["15m", "1h", "4h", "1d"]);
 const money = (value) => Number.isFinite(value) ? value.toLocaleString("en-US", { maximumFractionDigits: value < 1 ? 6 : 2 }) : "—";
@@ -759,6 +762,234 @@ document.querySelector("#demo-button").addEventListener("click", () => {
   }
 });
 
+function readAlerts() {
+  try {
+    const alerts = JSON.parse(localStorage.getItem("tradesutra-alerts") || "[]");
+    return Array.isArray(alerts) ? alerts.slice(0, 20) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAlerts(alerts) {
+  try {
+    localStorage.setItem("tradesutra-alerts", JSON.stringify(alerts.slice(0, 10)));
+  } catch {
+    message.textContent = "Alert history browser storage mein save nahi hui.";
+  }
+}
+
+function createAlertImage(analysis) {
+  const snapshot = document.createElement("canvas");
+  snapshot.width = 900;
+  snapshot.height = 520;
+  const ctx = snapshot.getContext("2d");
+  ctx.fillStyle = "#0b1118";
+  ctx.fillRect(0, 0, snapshot.width, snapshot.height);
+  ctx.fillStyle = "#edf3f1";
+  ctx.font = "700 34px sans-serif";
+  ctx.fillText(`TradeSutra · ${analysis.symbol} ${analysis.direction} setup`, 44, 62);
+  ctx.fillStyle = "#87aa98";
+  ctx.font = "600 18px monospace";
+  ctx.fillText(`${analysis.interval.toUpperCase()} · Educational setup · ${new Date(analysis.time).toLocaleString()}`, 44, 94);
+
+  const candles = analysis.candles.slice(-80);
+  const closes = candles.map((candle) => candle.close);
+  const ema20 = ema(closes, 20);
+  const ema50 = ema(closes, 50);
+  const all = closes.concat(ema20.filter(Number.isFinite), ema50.filter(Number.isFinite));
+  const min = Math.min(...all);
+  const max = Math.max(...all);
+  const spread = Math.max(max - min, max * 0.001);
+  const chartLeft = 44;
+  const chartTop = 122;
+  const chartRight = 856;
+  const chartBottom = 382;
+  const x = (index) => chartLeft + (chartRight - chartLeft) * index / Math.max(1, closes.length - 1);
+  const y = (value) => chartBottom - (value - min + spread * 0.05) / (spread * 1.1) * (chartBottom - chartTop);
+  ctx.strokeStyle = "#26313b";
+  ctx.lineWidth = 1;
+  for (let line = 0; line < 5; line += 1) {
+    const lineY = chartTop + (chartBottom - chartTop) * line / 4;
+    ctx.beginPath();
+    ctx.moveTo(chartLeft, lineY);
+    ctx.lineTo(chartRight, lineY);
+    ctx.stroke();
+  }
+  const drawSeries = (values, color, width) => {
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    let started = false;
+    values.forEach((value, index) => {
+      if (!Number.isFinite(value)) return;
+      if (!started) { ctx.moveTo(x(index), y(value)); started = true; }
+      else ctx.lineTo(x(index), y(value));
+    });
+    ctx.stroke();
+  };
+  drawSeries(closes, "#d4e2dc", 2);
+  drawSeries(ema20, "#a8f0c2", 2);
+  drawSeries(ema50, "#eeb27c", 2);
+  if (analysis.stop !== null) {
+    ctx.save();
+    ctx.setLineDash([7, 7]);
+    ctx.strokeStyle = "#ff8585";
+    ctx.beginPath();
+    ctx.moveTo(chartLeft, y(analysis.stop));
+    ctx.lineTo(chartRight, y(analysis.stop));
+    ctx.stroke();
+    ctx.strokeStyle = "#72d9a0";
+    ctx.beginPath();
+    ctx.moveTo(chartLeft, y(analysis.target2));
+    ctx.lineTo(chartRight, y(analysis.target2));
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.fillStyle = "#171f28";
+  ctx.fillRect(44, 406, 812, 70);
+  ctx.fillStyle = "#edf3f1";
+  ctx.font = "600 17px monospace";
+  ctx.fillText(`Entry ${money(analysis.entry)}    Stop ${money(analysis.stop)}    Target 1 ${money(analysis.target1)}    Target 2 ${money(analysis.target2)}`, 64, 447);
+  ctx.fillStyle = "#92a09f";
+  ctx.font = "14px sans-serif";
+  ctx.fillText("Educational context only — no guarantee or financial advice.", 64, 466);
+  return snapshot.toDataURL("image/jpeg", 0.82);
+}
+
+function renderAlertFeed() {
+  const feed = document.querySelector("#alert-feed");
+  const alerts = readAlerts();
+  feed.replaceChildren();
+  if (!alerts.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "Abhi koi setup alert nahi mila.";
+    feed.append(empty);
+    return;
+  }
+  for (const alert of alerts) {
+    const item = document.createElement("article");
+    item.className = `alert-feed-item ${alert.direction.toLowerCase()}`;
+    const heading = document.createElement("div");
+    heading.className = "alert-feed-heading";
+    const title = document.createElement("strong");
+    title.textContent = `${alert.direction} · ${alert.symbol} · ${alert.interval.toUpperCase()}`;
+    const time = document.createElement("span");
+    time.textContent = new Date(alert.createdAt).toLocaleString();
+    heading.append(title, time);
+    const reason = document.createElement("p");
+    reason.textContent = `Entry ${money(alert.entry)} · Stop ${money(alert.stop)} · Target ${money(alert.target2)} · RSI ${Number(alert.rsi).toFixed(1)}`;
+    item.append(heading, reason);
+    if (alert.image) {
+      const image = document.createElement("img");
+      image.src = alert.image;
+      image.alt = `${alert.symbol} setup chart alert`;
+      item.append(image);
+    }
+    const download = document.createElement("button");
+    download.type = "button";
+    download.className = "text-button";
+    download.textContent = "Chart image download karein";
+    download.addEventListener("click", () => {
+      if (!alert.image) return;
+      const link = document.createElement("a");
+      link.href = alert.image;
+      link.download = `${alert.symbol}-${alert.interval}-${alert.direction}-alert.jpg`;
+      link.click();
+    });
+    item.append(download);
+    feed.append(item);
+  }
+}
+
+async function sendBrowserAlert(analysis) {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const notification = new Notification(`TradeSutra: ${analysis.symbol} ${analysis.direction} setup`, {
+    body: `Entry ${money(analysis.entry)} · Stop ${money(analysis.stop)} · Target 2 ${money(analysis.target2)} · Educational alert`,
+  });
+  notification.onclick = () => {
+    window.focus();
+    document.querySelector("#alerts").scrollIntoView({ behavior: "smooth" });
+  };
+}
+
+function saveSetupAlert(analysis) {
+  const candleKey = `${analysis.symbol}-${analysis.interval}-${analysis.time}`;
+  if (lastAlertCandleTime === candleKey) return false;
+  const seenKey = `alert-seen-${candleKey}-${analysis.direction}`;
+  if (localStorage.getItem(seenKey) === "1") return false;
+  localStorage.setItem(seenKey, "1");
+  lastAlertCandleTime = candleKey;
+  const alert = {
+    id: `${Date.now()}-${analysis.direction}`,
+    createdAt: new Date().toISOString(),
+    symbol: analysis.symbol,
+    interval: analysis.interval,
+    direction: analysis.direction,
+    entry: analysis.entry,
+    stop: analysis.stop,
+    target1: analysis.target1,
+    target2: analysis.target2,
+    rsi: analysis.rsi,
+    image: createAlertImage(analysis),
+  };
+  writeAlerts([alert, ...readAlerts()]);
+  renderAlertFeed();
+  sendBrowserAlert(analysis);
+  return true;
+}
+
+async function checkSetupAlerts() {
+  if (!alertMonitoring) return;
+  const pair = document.querySelector("#alert-pair").value;
+  const interval = document.querySelector("#alert-timeframe").value;
+  const direction = document.querySelector("#alert-direction").value;
+  try {
+    const symbol = extractSymbol(pair);
+    const candles = await fetchMarket(symbol, interval);
+    const analysis = analyze(candles, symbol, interval, "live");
+    const matchesDirection = direction === "BOTH" || analysis.direction === direction;
+    if (analysis.direction !== "WAIT" && matchesDirection) {
+      if (saveSetupAlert(analysis)) {
+        document.querySelector("#alert-status").textContent = `${analysis.direction} setup alert created`;
+        document.querySelector("#alert-next-check").textContent = `${symbol} · ${interval} · Browser notification + chart image ready`;
+      } else {
+        document.querySelector("#alert-status").textContent = "Monitoring active";
+        document.querySelector("#alert-next-check").textContent = `${symbol} · ${interval} · Aaj ki setup candle ke liye check complete`;
+      }
+    } else {
+      document.querySelector("#alert-status").textContent = "Monitoring active · no matching setup";
+      document.querySelector("#alert-next-check").textContent = `${symbol} · ${interval} · Next closed candle check scheduled`;
+    }
+  } catch (error) {
+    document.querySelector("#alert-status").textContent = "Monitoring paused";
+    document.querySelector("#alert-next-check").textContent = error instanceof Error ? error.message : "Alert check fail hua.";
+  }
+  const intervalMs = interval === "15m" ? 60000 : interval === "1h" ? 60000 : interval === "4h" ? 300000 : 900000;
+  document.querySelector("#alert-next-check").dataset.interval = String(intervalMs);
+}
+
+async function toggleAlerts() {
+  if (alertMonitoring) {
+    alertMonitoring = false;
+    if (alertTimer) window.clearInterval(alertTimer);
+    alertTimer = null;
+    document.querySelector("#alert-toggle-label").textContent = "Alert monitoring start karein";
+    document.querySelector("#alert-status").textContent = "Monitoring off";
+    document.querySelector("#alert-status-dot").className = "alert-status-dot";
+    document.querySelector("#alert-next-check").textContent = "Alert monitoring stopped.";
+    return;
+  }
+  alertMonitoring = true;
+  document.querySelector("#alert-toggle-label").textContent = "Alert monitoring stop karein";
+  document.querySelector("#alert-status").textContent = "Monitoring active";
+  document.querySelector("#alert-status-dot").className = "alert-status-dot active";
+  await checkSetupAlerts();
+  alertTimer = window.setInterval(checkSetupAlerts, 60000);
+}
+
 function updatePositionSize() {
   const size = document.querySelector("#position-size");
   const capital = Number(document.querySelector("#capital-input").value);
@@ -932,7 +1163,29 @@ document.querySelector("#concept-search").addEventListener("input", (event) => {
   document.querySelector("#concept-empty").hidden = visible > 0;
 });
 
+document.querySelector("#alert-toggle").addEventListener("click", toggleAlerts);
+
+document.querySelector("#notification-enable").addEventListener("click", async () => {
+  if (!("Notification" in window)) {
+    document.querySelector("#alert-next-check").textContent = "Is browser mein Notification API supported nahi hai.";
+    return;
+  }
+  const permission = await Notification.requestPermission();
+  document.querySelector("#alert-next-check").textContent = permission === "granted"
+    ? "Browser notifications enabled hain."
+    : "Browser notifications deny/blocked hain. In-app alerts active rahenge.";
+});
+
+document.querySelector("#clear-alerts").addEventListener("click", () => {
+  if (!readAlerts().length) return;
+  if (window.confirm("Setup alert history clear karni hai?")) {
+    writeAlerts([]);
+    renderAlertFeed();
+  }
+});
+
 window.addEventListener("resize", () => { if (currentAnalysis) renderChart(currentAnalysis); });
 renderJournal();
+renderAlertFeed();
 renderAnalysis(analyze(demoCandles(), "BTCUSDT", "1h", "demo"));
 resetFootprint("Demo candles mein actual Binance trade-level data nahi hota. Live analysis chalayein.", "DEMO ONLY");

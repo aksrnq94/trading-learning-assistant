@@ -16,6 +16,7 @@
       <nav aria-label="Main navigation">
         <a href="#analyze">Market lab</a>
         <a href="#learn">Seekho</a>
+        <a href="#alerts">Alerts</a>
         <a href="#journal">Paper journal</a>
       </nav>
       <span class="live-status"><i></i> Manual mode</span>
@@ -134,6 +135,42 @@
           <p id="footprint-empty" class="empty-state">Demo candle mein actual trade feed nahi hai; live pair analysis se trade-level data load karein.</p>
           <p class="micro-copy">Binance aggTrades mein buyer-maker flag se aggressor side infer hoti hai. Data cap/API access ke kaaran partial ho sakta hai; footprint poore market ya hidden orders nahi dikhata.</p>
         </article>
+      </section>
+
+      <section class="alert-section" id="alerts">
+        <div class="section-heading">
+          <div><p class="eyebrow">ALERT CENTER</p><h2>Trade setup alert</h2></div>
+          <span class="educational-tag">Browser tab open hona zaroori</span>
+        </div>
+        <div class="alert-layout">
+          <article class="panel alert-control-card">
+            <div class="alert-status-line"><span id="alert-status-dot" class="alert-status-dot"></span><div><strong id="alert-status">Monitoring off</strong><small id="alert-next-check">Alert start karke closed-candle checks shuru karein.</small></div></div>
+            <label for="alert-pair">Pair</label>
+            <div class="input-with-icon"><span>⌕</span><input id="alert-pair" value="BTCUSDT" autocomplete="off"></div>
+            <label for="alert-timeframe">Timeframe</label>
+            <select id="alert-timeframe">
+              <option value="15m">15 minute</option>
+              <option value="1h" selected>1 hour</option>
+              <option value="4h">4 hour</option>
+              <option value="1d">1 day</option>
+            </select>
+            <label for="alert-direction">Setup direction</label>
+            <select id="alert-direction">
+              <option value="BOTH" selected>LONG + SHORT</option>
+              <option value="LONG">Sirf LONG</option>
+              <option value="SHORT">Sirf SHORT</option>
+            </select>
+            <button class="analyze-button" id="alert-toggle" type="button"><span id="alert-toggle-label">Alert monitoring start karein</span><span aria-hidden="true">→</span></button>
+            <button class="secondary-button" id="notification-enable" type="button">Browser notifications enable karein</button>
+            <p class="micro-copy">Alert rules ke liye EMA, RSI aur ATR ka setup hona zaroori hai. Ye trade recommendation nahi hai.</p>
+          </article>
+          <article class="panel alert-feed-card">
+            <div class="alert-feed-header"><div><p class="eyebrow">LATEST ALERTS</p><h3>Setup feed</h3></div><button id="clear-alerts" class="text-button" type="button">Clear</button></div>
+            <div id="alert-feed" class="alert-feed">
+              <p class="empty-state">Abhi koi setup alert nahi mila.</p>
+            </div>
+          </article>
+        </div>
       </section>
 
       <section class="setup-section">
