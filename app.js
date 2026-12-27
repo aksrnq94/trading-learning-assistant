@@ -79,6 +79,45 @@ function atr(candles, period = 14) {
   return ranges.slice(-period).reduce((sum, value) => sum + value, 0) / period;
 }
 
+function findKeyLevels(candles, price, volatility) {
+  const start = Math.max(2, candles.length - 120);
+  const tolerance = Math.max(volatility * 0.4, price * 0.0005);
+  const pivots = [];
+  for (let index = start; index < candles.length - 2; index += 1) {
+    const current = candles[index];
+    const neighbors = candles.slice(index - 2, index + 3);
+    if (neighbors.every((candle, offset) => offset === 2 || current.low < candle.low)) {
+      pivots.push({ type: "support", price: current.low });
+    }
+    if (neighbors.every((candle, offset) => offset === 2 || current.high > candle.high)) {
+      pivots.push({ type: "resistance", price: current.high });
+    }
+  }
+
+  const clusters = [];
+  for (const pivot of pivots) {
+    const cluster = clusters.find((item) => item.type === pivot.type && Math.abs(item.price - pivot.price) <= tolerance);
+    if (cluster) {
+      cluster.price = (cluster.price * cluster.touches + pivot.price) / (cluster.touches + 1);
+      cluster.touches += 1;
+    } else {
+      clusters.push({ ...pivot, touches: 1 });
+    }
+  }
+  const select = (type, isRelevant) => {
+    const candidates = clusters.filter((item) => item.type === type && isRelevant(item.price));
+    const repeated = candidates.filter((item) => item.touches > 1);
+    return (repeated.length ? repeated : candidates)
+      .sort((a, b) => Math.abs(a.price - price) - Math.abs(b.price - price))
+      .slice(0, 2)
+      .map((item) => ({ ...item, distance: Math.abs(item.price - price), atrDistance: volatility > 0 ? Math.abs(item.price - price) / volatility : Infinity }));
+  };
+  return {
+    supports: select("support", (level) => level < price),
+    resistances: select("resistance", (level) => level > price),
+  };
+}
+
 function analyze(candles, symbol, interval, source) {
   if (candles.length < 60) throw new Error("Analysis ke liye kam se kam 60 candles zaroori hain.");
   const closes = candles.map((candle) => candle.close);
@@ -95,7 +134,8 @@ function analyze(candles, symbol, interval, source) {
   const stopDistance = latestAtr * 1.5;
   const stop = direction === "LONG" ? entry - stopDistance : direction === "SHORT" ? entry + stopDistance : null;
   const sign = direction === "LONG" ? 1 : -1;
-  return { candles, symbol, interval, source, closes, ema20, ema50, rsi: latestRsi, atr: latestAtr, entry, direction, stop, target1: stop === null ? null : entry + sign * stopDistance, target2: stop === null ? null : entry + sign * stopDistance * 2, time: candles[last].time };
+  const keyLevels = findKeyLevels(candles, entry, latestAtr);
+  return { candles, symbol, interval, source, closes, ema20, ema50, rsi: latestRsi, atr: latestAtr, entry, direction, stop, target1: stop === null ? null : entry + sign * stopDistance, target2: stop === null ? null : entry + sign * stopDistance * 2, keyLevels, time: candles[last].time };
 }
 
 async function fetchMarket(symbol, interval) {
@@ -147,11 +187,16 @@ function renderChart(analysis) {
   const visible20 = analysis.ema20.slice(start);
   const visible50 = analysis.ema50.slice(start);
   const all = series.concat(visible20.filter(Number.isFinite), visible50.filter(Number.isFinite));
-  const min = Math.min(...all);
-  const max = Math.max(...all);
+  const dataMin = Math.min(...all);
+  const dataMax = Math.max(...all);
+  const dataSpread = Math.max(dataMax - dataMin, dataMax * 0.001);
+  const levels = [...analysis.keyLevels.supports, ...analysis.keyLevels.resistances]
+    .filter((level) => level.price >= dataMin - dataSpread * 0.25 && level.price <= dataMax + dataSpread * 0.25);
+  const min = Math.min(dataMin, ...levels.map((level) => level.price));
+  const max = Math.max(dataMax, ...levels.map((level) => level.price));
   const spread = Math.max(max - min, max * 0.001);
   const left = 4;
-  const right = width - 4;
+  const right = Math.max(left + 1, width - 102);
   const top = 9;
   const bottom = height - 13;
   const x = (index) => left + (right - left) * index / Math.max(1, series.length - 1);
@@ -175,6 +220,87 @@ function renderChart(analysis) {
   drawSeries(series, "#d4e2dc", 1.5);
   drawSeries(visible20, "#a8f0c2", 1.4);
   drawSeries(visible50, "#eeb27c", 1.2);
+  for (const level of levels) {
+    const lineY = y(level.price);
+    const support = level.type === "support";
+    context.save();
+    context.setLineDash([4, 4]);
+    context.strokeStyle = support ? "#72d9a0" : "#ff9292";
+    context.globalAlpha = 0.8;
+    context.beginPath();
+    context.moveTo(left, lineY);
+    context.lineTo(right, lineY);
+    context.stroke();
+    context.restore();
+    context.fillStyle = support ? "#a8f0c2" : "#ffb0a7";
+    context.font = "10px monospace";
+    context.textBaseline = "middle";
+    context.fillText(`${support ? "S" : "R"} ${money(level.price)}`, right + 7, lineY);
+  }
+}
+
+function renderReasoning(analysis) {
+  const bullishTrend = analysis.ema20.at(-1) > analysis.ema50.at(-1);
+  const trendAligned = analysis.direction === "WAIT" || (analysis.direction === "LONG" ? bullishTrend : !bullishTrend);
+  const rsiAligned = bullishTrend
+    ? analysis.rsi >= 50 && analysis.rsi < 70
+    : analysis.rsi <= 50 && analysis.rsi > 30;
+  const reasons = [
+    {
+      passed: trendAligned,
+      title: `EMA trend ${bullishTrend ? "bullish" : "bearish"}`,
+      detail: `EMA 20 ${money(analysis.ema20.at(-1))} ${bullishTrend ? "EMA 50 ke upar" : "EMA 50 ke neeche"} (${money(analysis.ema50.at(-1))}) hai.`,
+    },
+    {
+      passed: rsiAligned,
+      title: `RSI ${analysis.rsi.toFixed(1)}`,
+      detail: analysis.direction === "LONG"
+        ? "Long rule ke liye RSI 50–70 ke beech hona chahiye."
+        : analysis.direction === "SHORT"
+          ? "Short rule ke liye RSI 30–50 ke beech hona chahiye."
+          : bullishTrend
+            ? "Long rule ko RSI 50–70 chahiye; 70+ par rules WAIT dikhate hain."
+            : "Short rule ko RSI 30–50 chahiye; 30 se neeche par rules WAIT dikhate hain.",
+    },
+    {
+      passed: true,
+      title: `ATR-based risk distance ${money(analysis.atr * 1.5)}`,
+      detail: `Example stop distance 1.5 × ATR (${money(analysis.atr)}) se nikala gaya hai; volatility badalne par yeh bhi badalta hai.`,
+    },
+  ];
+  const nearestResistance = analysis.keyLevels.resistances[0];
+  const nearestSupport = analysis.keyLevels.supports[0];
+  const nearbyLevel = analysis.direction === "LONG"
+    ? nearestResistance
+    : analysis.direction === "SHORT"
+      ? nearestSupport
+      : [nearestSupport, nearestResistance].filter(Boolean).sort((a, b) => a.distance - b.distance)[0];
+  if (nearbyLevel) {
+    const levelName = nearbyLevel.type === "support" ? "Support" : "Resistance";
+    reasons.push({
+      passed: nearbyLevel.atrDistance > 1,
+      title: `${levelName} ${nearbyLevel.atrDistance.toFixed(1)} ATR door`,
+      detail: `${money(nearbyLevel.price)} par recent swing level mila. Paas ka level price ko rok sakta hai; yeh sirf context hai, confirmation nahi.`,
+    });
+  } else {
+    reasons.push({
+      passed: true,
+      title: "Nearby swing context",
+      detail: "Recent candles se clear nearby support/resistance nahi mila; chart par marked levels approximate hain.",
+    });
+  }
+  const list = document.querySelector("#reason-list");
+  list.replaceChildren();
+  for (const reason of reasons) {
+    const item = document.createElement("li");
+    item.className = reason.passed ? "reason-pass" : "reason-fail";
+    const title = document.createElement("strong");
+    title.textContent = `${reason.passed ? "✓" : "×"} ${reason.title}`;
+    const detail = document.createElement("span");
+    detail.textContent = reason.detail;
+    item.append(title, detail);
+    list.append(item);
+  }
 }
 
 function renderAnalysis(analysis) {
@@ -208,6 +334,15 @@ function renderAnalysis(analysis) {
     : analysis.direction === "SHORT"
       ? `EMA 20 (${money(analysis.ema20.at(-1))}) EMA 50 (${money(analysis.ema50.at(-1))}) ke neeche hai aur RSI ${analysis.rsi.toFixed(1)} hai. Yeh rule-based bearish context hai — confirmation nahi.`
       : `EMA trend aur RSI (${analysis.rsi.toFixed(1)}) ek saath directional setup support nahi karte. Behtar ho sakta hai wait karein; zabardasti entry nahi.`;
+  renderReasoning(analysis);
+  const support = analysis.keyLevels.supports[0];
+  const resistance = analysis.keyLevels.resistances[0];
+  document.querySelector("#nearest-support").textContent = support
+    ? `${money(support.price)} · ${support.atrDistance.toFixed(1)} ATR neeche · ${support.touches} touch${support.touches === 1 ? "" : "es"}`
+    : "Recent swing low nahi mila";
+  document.querySelector("#nearest-resistance").textContent = resistance
+    ? `${money(resistance.price)} · ${resistance.atrDistance.toFixed(1)} ATR upar · ${resistance.touches} touch${resistance.touches === 1 ? "" : "es"}`
+    : "Recent swing high nahi mila";
   document.querySelector("#level-entry").textContent = money(analysis.entry);
   document.querySelector("#level-stop").textContent = analysis.stop === null ? "—" : money(analysis.stop);
   document.querySelector("#level-target1").textContent = analysis.target1 === null ? "—" : money(analysis.target1);

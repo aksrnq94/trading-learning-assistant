@@ -67,13 +67,19 @@
               <div><span class="eyebrow">MARKET SNAPSHOT</span><h3 id="result-symbol">BTCUSDT <span id="result-timeframe">· 1H</span></h3></div>
               <span class="data-badge" id="data-badge">DEMO</span>
             </div>
-            <div class="chart-wrap"><canvas id="price-chart" aria-label="Price and EMA chart"></canvas><div id="chart-empty" class="chart-empty" hidden>Analysis ke liye pair enter karein</div></div>
-            <div class="chart-legend"><span><i class="legend-price"></i> Close</span><span><i class="legend-ema20"></i> EMA 20</span><span><i class="legend-ema50"></i> EMA 50</span><span id="chart-updated">Example chart</span></div>
+            <div class="chart-wrap"><canvas id="price-chart" aria-label="Price chart with EMA, support and resistance levels"></canvas><div id="chart-empty" class="chart-empty" hidden>Analysis ke liye pair enter karein</div></div>
+            <div class="chart-legend"><span><i class="legend-price"></i> Close</span><span><i class="legend-ema20"></i> EMA 20</span><span><i class="legend-ema50"></i> EMA 50</span><span><i class="legend-support"></i> Support</span><span><i class="legend-resistance"></i> Resistance</span></div>
+            <p id="chart-updated" class="chart-updated">Example chart</p>
             <div class="metric-grid">
               <div class="metric"><span>LAST CLOSE</span><strong id="metric-price">—</strong></div>
               <div class="metric"><span>RSI (14)</span><strong id="metric-rsi">—</strong></div>
               <div class="metric"><span>EMA TREND</span><strong id="metric-trend">—</strong></div>
               <div class="metric"><span>ATR (14)</span><strong id="metric-atr">—</strong></div>
+            </div>
+            <div class="level-summary">
+              <div><span class="level-dot support-dot"></span><span><strong>Nearest support</strong><small id="nearest-support">—</small></span></div>
+              <div><span class="level-dot resistance-dot"></span><span><strong>Nearest resistance</strong><small id="nearest-resistance">—</small></span></div>
+              <p>Past swing highs/lows se approximate levels. Ye zones hain, guaranteed reversal points nahi.</p>
             </div>
           </section>
         </div>
@@ -89,6 +95,10 @@
             <div class="setup-top"><span id="setup-icon" class="setup-icon">◎</span><span id="setup-label" class="setup-label">WAIT / NO SETUP</span></div>
             <p id="setup-title" class="setup-title">Data load hone ka intezaar</p>
             <p id="setup-reason" class="setup-reason">Pair select karke analysis karein. Indicators sirf rule-based context dete hain; future price ki guarantee nahi.</p>
+            <div class="reason-box">
+              <div class="reason-heading"><span class="reason-check">✓</span><div><strong>Why this setup?</strong><small>Rule-by-rule breakdown · signal nahi</small></div></div>
+              <ul id="reason-list" class="reason-list"><li>Analysis load hone ke baad EMA, RSI aur risk rules yahan dikhaye jayenge.</li></ul>
+            </div>
             <div class="levels">
               <div><span>EXAMPLE ENTRY</span><strong id="level-entry">—</strong></div>
               <div><span>STOP-LOSS</span><strong id="level-stop">—</strong></div>
