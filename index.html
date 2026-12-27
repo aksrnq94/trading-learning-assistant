@@ -53,7 +53,7 @@
               <option value="4h">4 hour</option>
               <option value="1d">1 day</option>
             </select>
-            <button class="analyze-button" type="submit">Market analysis <span aria-hidden="true">→</span></button>
+            <button class="analyze-button" type="submit"><span id="analyze-button-label">Market analysis</span><span aria-hidden="true">→</span></button>
             <p class="micro-copy">Binance ka public spot data. API key ki zaroorat nahi.</p>
             <div class="divider"><span>YA CHART REFERENCE</span></div>
             <label class="upload-control" for="screenshot-input"><span class="upload-icon">＋</span><span><strong>Screenshot dekhein</strong><small>PNG / JPG · sirf aapke browser mein</small></span><input id="screenshot-input" type="file" accept="image/png,image/jpeg,image/webp"></label>
@@ -126,7 +126,10 @@
       <section class="journal-section" id="journal">
         <div class="section-heading">
           <div><p class="eyebrow">04 / PAPER TRADING</p><h2>Aapka practice journal</h2></div>
-          <button id="clear-journal" class="text-button" type="button">Journal clear karein</button>
+          <div class="journal-actions">
+            <button id="export-journal" class="text-button" type="button">CSV export</button>
+            <button id="clear-journal" class="text-button" type="button">Journal clear karein</button>
+          </div>
         </div>
         <div class="panel journal-panel">
           <p class="journal-intro">Sirf practice log — koi real order place nahi hota. Entries isi browser mein save hoti hain.</p>

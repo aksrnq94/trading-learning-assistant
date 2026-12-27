@@ -100,12 +100,29 @@ function analyze(candles, symbol, interval, source) {
 
 async function fetchMarket(symbol, interval) {
   const query = new URLSearchParams({ symbol, interval, limit: "200" });
-  const response = await fetch(`https://api.binance.com/api/v3/klines?${query}`);
-  if (!response.ok) {
-    if (response.status === 400) throw new Error("Binance par yeh spot pair nahi mila. Pair spelling check karein.");
-    throw new Error(`Binance data nahi mila (HTTP ${response.status}). Baad mein dobara try karein.`);
+  const endpoints = [
+    "https://api.binance.com",
+    "https://api.binance.us",
+    "https://api1.binance.com",
+  ];
+  let rows = null;
+  let lastStatus = null;
+  for (const baseUrl of endpoints) {
+    try {
+      const response = await fetch(`${baseUrl}/api/v3/klines?${query}`);
+      lastStatus = response.status;
+      if (response.ok) {
+        rows = await response.json();
+        break;
+      }
+    } catch {
+      // Try the next public Binance endpoint.
+    }
   }
-  const rows = await response.json();
+  if (!Array.isArray(rows)) {
+    if (lastStatus === 400) throw new Error("Binance par yeh spot pair nahi mila. Pair spelling check karein.");
+    throw new Error("Live market data abhi available nahi hai. Internet/Binance access check karein ya Demo data dekhein.");
+  }
   if (!Array.isArray(rows)) throw new Error("Binance se anjaan response mila.");
   let candles = rows.map((row) => ({ time: row[0], closeTime: row[6], open: Number(row[1]), high: Number(row[2]), low: Number(row[3]), close: Number(row[4]) }));
   const now = Date.now();
@@ -213,12 +230,18 @@ function demoCandles() {
 
 function showError(error) {
   message.textContent = error instanceof Error ? error.message : "Anjaan error aaya. Dobara try karein.";
+  message.className = "form-message error";
 }
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   message.textContent = "Market data load ho raha hai…";
+  message.className = "form-message";
   saveButton.disabled = true;
+  const analyzeButton = form.querySelector(".analyze-button");
+  const analyzeButtonLabel = document.querySelector("#analyze-button-label");
+  analyzeButton.classList.add("loading");
+  analyzeButtonLabel.textContent = "Loading";
   try {
     const symbol = extractSymbol(marketInput.value);
     const interval = timeframeInput.value;
@@ -226,8 +249,12 @@ form.addEventListener("submit", async (event) => {
     const candles = await fetchMarket(symbol, interval);
     renderAnalysis(analyze(candles, symbol, interval, "live"));
     message.textContent = "";
+    message.className = "form-message success";
   } catch (error) {
     showError(error);
+  } finally {
+    analyzeButton.classList.remove("loading");
+    analyzeButtonLabel.textContent = "Market analysis";
   }
 });
 
@@ -237,6 +264,7 @@ document.querySelector("#demo-button").addEventListener("click", () => {
     marketInput.value = "BTCUSDT";
     timeframeInput.value = "1h";
     message.textContent = "Demo data illustrative hai; live market data nahi.";
+    message.className = "form-message";
   } catch (error) {
     showError(error);
   }
@@ -331,11 +359,47 @@ saveButton.addEventListener("click", () => {
   if (writeJournal(entries)) {
     renderJournal();
     message.textContent = "Setup paper journal mein save hua.";
+    message.className = "form-message success";
   }
 });
 
 document.querySelector("#clear-journal").addEventListener("click", () => {
-  if (writeJournal([])) renderJournal();
+  const entries = readJournal();
+  if (entries.length === 0) return;
+  if (window.confirm("Pura paper journal clear karna hai?")) {
+    if (writeJournal([])) renderJournal();
+  }
+});
+
+document.querySelector("#export-journal").addEventListener("click", () => {
+  const entries = readJournal();
+  if (entries.length === 0) {
+    message.textContent = "Export ke liye journal mein pehle ek entry save karein.";
+    message.className = "form-message error";
+    document.querySelector("#journal").scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+  const header = ["Pair", "Bias", "Entry", "Stop", "Target", "Status"];
+  const rows = entries.map((entry) => [
+    entry.symbol,
+    entry.direction,
+    entry.entry,
+    entry.stop,
+    entry.target2,
+    entry.status,
+  ]);
+  const csv = [header, ...rows]
+    .map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(","))
+    .join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "tradesutra-paper-journal.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+  message.textContent = "Journal CSV export ready hai.";
+  message.className = "form-message success";
 });
 
 screenshotInput.addEventListener("change", () => {
