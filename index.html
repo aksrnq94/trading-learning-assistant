@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="hi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0b1118">
+    <meta name="description" content="Hindi-first trading education, market analysis, and paper-trading journal.">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <title>TradeSutra — Trading seekho, soch samajh kar</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="TradeSutra home"><span class="brand-mark">T</span> Trade<span>Sutra</span></a>
+      <nav aria-label="Main navigation">
+        <a href="#analyze">Market lab</a>
+        <a href="#learn">Seekho</a>
+        <a href="#journal">Paper journal</a>
+      </nav>
+      <span class="live-status"><i></i> Manual mode</span>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div>
+          <p class="eyebrow">MARKET KO SAMAJHO. FAISLA KHUD LO.</p>
+          <h1>Trading ka <span>gyaan</span>,<br>seedhi Hindi mein.</h1>
+          <p class="hero-copy">Market trend, setup ke peeche ka reason, aur example stop-loss / targets — ek jagah. Koi auto-trade nahi; final decision hamesha aapka.</p>
+          <a class="primary-link" href="#analyze">Analysis shuru karein <span aria-hidden="true">↓</span></a>
+        </div>
+        <div class="hero-card" aria-label="Risk reminder">
+          <div class="hero-card-top"><span class="mini-icon">↗</span><span>RULE #01</span></div>
+          <p>“Pehle risk tay karo,<br>phir trade ka socho.”</p>
+          <div class="risk-track"><span></span></div>
+          <small>Capital bachana bhi strategy hai.</small>
+        </div>
+      </section>
+
+      <section class="workspace" id="analyze">
+        <div class="section-heading">
+          <div><p class="eyebrow">01 / MARKET LAB</p><h2>Setup ko samjhein</h2></div>
+          <button class="text-button" id="demo-button" type="button">Demo data dekhein ↗</button>
+        </div>
+        <div class="analysis-layout">
+          <form class="panel input-panel" id="analysis-form">
+            <label for="market-input">Binance pair ya market URL</label>
+            <div class="input-with-icon"><span>⌕</span><input id="market-input" value="BTCUSDT" autocomplete="off" placeholder="BTCUSDT ya Binance URL" required></div>
+            <label for="timeframe">Timeframe</label>
+            <select id="timeframe">
+              <option value="15m">15 minute</option>
+              <option value="1h" selected>1 hour</option>
+              <option value="4h">4 hour</option>
+              <option value="1d">1 day</option>
+            </select>
+            <button class="analyze-button" type="submit">Market analysis <span aria-hidden="true">→</span></button>
+            <p class="micro-copy">Binance ka public spot data. API key ki zaroorat nahi.</p>
+            <div class="divider"><span>YA CHART REFERENCE</span></div>
+            <label class="upload-control" for="screenshot-input"><span class="upload-icon">＋</span><span><strong>Screenshot dekhein</strong><small>PNG / JPG · sirf aapke browser mein</small></span><input id="screenshot-input" type="file" accept="image/png,image/jpeg,image/webp"></label>
+            <img id="screenshot-preview" class="screenshot-preview" alt="Aapke chart screenshot ka preview" hidden>
+            <p class="micro-copy screenshot-note">Screenshot abhi automatically read nahi hota. Calculated analysis ke liye upar pair ya URL dein.</p>
+            <p class="form-message" id="form-message" role="status" aria-live="polite"></p>
+          </form>
+
+          <section class="panel result-panel" aria-live="polite">
+            <div class="result-header">
+              <div><span class="eyebrow">MARKET SNAPSHOT</span><h3 id="result-symbol">BTCUSDT <span id="result-timeframe">· 1H</span></h3></div>
+              <span class="data-badge" id="data-badge">DEMO</span>
+            </div>
+            <div class="chart-wrap"><canvas id="price-chart" aria-label="Price and EMA chart"></canvas><div id="chart-empty" class="chart-empty" hidden>Analysis ke liye pair enter karein</div></div>
+            <div class="chart-legend"><span><i class="legend-price"></i> Close</span><span><i class="legend-ema20"></i> EMA 20</span><span><i class="legend-ema50"></i> EMA 50</span><span id="chart-updated">Example chart</span></div>
+            <div class="metric-grid">
+              <div class="metric"><span>LAST CLOSE</span><strong id="metric-price">—</strong></div>
+              <div class="metric"><span>RSI (14)</span><strong id="metric-rsi">—</strong></div>
+              <div class="metric"><span>EMA TREND</span><strong id="metric-trend">—</strong></div>
+              <div class="metric"><span>ATR (14)</span><strong id="metric-atr">—</strong></div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="setup-section">
+        <div class="section-heading">
+          <div><p class="eyebrow">02 / RULE-BASED VIEW</p><h2>Setup ka breakdown</h2></div>
+          <span class="educational-tag">Educational example · signal nahi</span>
+        </div>
+        <div class="setup-layout">
+          <article class="panel setup-card">
+            <div class="setup-top"><span id="setup-icon" class="setup-icon">◎</span><span id="setup-label" class="setup-label">WAIT / NO SETUP</span></div>
+            <p id="setup-title" class="setup-title">Data load hone ka intezaar</p>
+            <p id="setup-reason" class="setup-reason">Pair select karke analysis karein. Indicators sirf rule-based context dete hain; future price ki guarantee nahi.</p>
+            <div class="levels">
+              <div><span>EXAMPLE ENTRY</span><strong id="level-entry">—</strong></div>
+              <div><span>STOP-LOSS</span><strong id="level-stop">—</strong></div>
+              <div><span>TARGET 1 · 1R</span><strong id="level-target1">—</strong></div>
+              <div><span>TARGET 2 · 2R</span><strong id="level-target2">—</strong></div>
+            </div>
+            <button class="secondary-button" id="save-trade" type="button" disabled>＋ Paper journal mein save karein</button>
+          </article>
+          <article class="panel risk-card">
+            <p class="eyebrow">RISK SIZE CALCULATOR</p>
+            <h3>Ek trade mein kitna risk?</h3>
+            <p class="muted">Quantity = risk amount ÷ entry aur stop ka antar.</p>
+            <label for="capital-input">Aapka paper capital</label>
+            <div class="number-input"><span>$</span><input id="capital-input" type="number" min="1" step="100" value="1000" inputmode="decimal"></div>
+            <label for="risk-input">Risk per trade (%)</label>
+            <div class="number-input"><input id="risk-input" type="number" min="0.1" max="5" step="0.1" value="1" inputmode="decimal"><span>%</span></div>
+            <div class="risk-result"><span>Example position size</span><strong id="position-size">Analysis ke baad</strong></div>
+            <p class="micro-copy">Leverage, fees aur slippage is simple estimate mein shamil nahi.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="learn-section" id="learn">
+        <div class="section-heading">
+          <div><p class="eyebrow">03 / CHHOTE LESSONS</p><h2>Trading ke buniyadi concepts</h2></div>
+        </div>
+        <div class="lesson-grid">
+          <article class="lesson-card"><span class="lesson-number">01</span><h3>EMA kya batata hai?</h3><p>Exponential Moving Average recent prices ko zyada weight deta hai. EMA 20 ka EMA 50 ke upar hona short-term trend strength ka ek clue hai, pakka signal nahi.</p><span class="lesson-tag">TREND</span></article>
+          <article class="lesson-card"><span class="lesson-number">02</span><h3>RSI ko kaise padhein?</h3><p>RSI momentum ko 0–100 scale par dikhata hai. 70 se upar/30 se neeche overbought ya oversold ka sanket ho sakta hai; trend mein RSI kaafi der extreme reh sakta hai.</p><span class="lesson-tag">MOMENTUM</span></article>
+          <article class="lesson-card"><span class="lesson-number">03</span><h3>ATR aur stop-loss</h3><p>Average True Range volatility ka andaaza hai, direction ka nahi. ATR-based stop price ke normal swings ko dhyan mein rakhta hai, par gap ya fast market mein loss phir bhi badh sakta hai.</p><span class="lesson-tag">RISK</span></article>
+          <article class="lesson-card"><span class="lesson-number">04</span><h3>Risk : Reward (R)</h3><p>Agar stop tak risk $10 aur target ka potential $20 hai, to reward-risk 2R hai. Achha ratio akela profitable system nahi banata; win rate aur discipline bhi matter karte hain.</p><span class="lesson-tag">PLANNING</span></article>
+        </div>
+      </section>
+
+      <section class="journal-section" id="journal">
+        <div class="section-heading">
+          <div><p class="eyebrow">04 / PAPER TRADING</p><h2>Aapka practice journal</h2></div>
+          <button id="clear-journal" class="text-button" type="button">Journal clear karein</button>
+        </div>
+        <div class="panel journal-panel">
+          <p class="journal-intro">Sirf practice log — koi real order place nahi hota. Entries isi browser mein save hoti hain.</p>
+          <div class="journal-table-wrap"><table><thead><tr><th>PAIR</th><th>BIAS</th><th>ENTRY</th><th>STOP</th><th>TARGET</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="journal-rows"></tbody></table></div>
+          <p id="journal-empty" class="empty-state">Abhi journal khaali hai. Analysis ke baad ek setup save karke practice shuru karein.</p>
+        </div>
+      </section>
+      <aside class="disclaimer"><strong>Yaad rakhein:</strong> Yeh educational tool hai, financial advice nahi. Indicators historical data par aadharit hain aur galat ho sakte hain. Crypto trading mein poora capital khona mumkin hai. Real trade ka decision aur execution aapka hai.</aside>
+    </main>
+
+    <footer><a class="brand" href="#"><span class="brand-mark">T</span> Trade<span>Sutra</span></a><span>Seekhein · Practice karein · Risk sambhalein</span></footer>
+  </body>
+</html>
