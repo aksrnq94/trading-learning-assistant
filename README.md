@@ -1,6 +1,6 @@
 # Trading Learning Assistant
 
-Hindi-first, browser-only trading education and manual market-analysis tool. It reads public Binance candle data, explains a small set of technical indicators, and calculates example stop-loss and take-profit levels. It does not place trades or provide personalized financial advice.
+Hindi-first, browser-only trading education and manual market-analysis tool. It reads public Binance candle and aggregate-trade data, shows price-action context and a capped footprint view, and calculates example stop-loss and take-profit levels. It does not place trades or provide personalized financial advice.
 
 ## Run locally
 
@@ -16,9 +16,10 @@ Then visit `http://localhost:8000`. Public market data requires an internet conn
 
 1. Enter a Binance spot pair such as `BTCUSDT`, or paste a Binance market URL containing that pair.
 2. Choose a timeframe and select **Market analysis**.
-3. Review the EMA/RSI/ATR-based trend summary, the rule-by-rule explanation for the current LONG/SHORT/WAIT view, example entry, stop, targets, and risk-size calculator.
-4. Use the chart's nearest support and resistance overlays as approximate context. They are grouped from recent swing highs/lows and are not guaranteed reversal points.
-5. Add a setup to the paper journal to track it manually. Journal data stays in that browser's local storage.
+3. Switch the price display between a close/EMA line and OHLC candlesticks. Review the EMA/RSI/ATR-based trend summary and its rule-by-rule LONG/SHORT/WAIT explanation.
+4. Review approximate support/resistance, candlestick and SMC/ICT structure heuristics, plus a same-pair historical analogue. The analogue compares 20-candle close-return shapes from the loaded history and reports the next five candles' past move; it is not a backtest or forecast.
+5. For live Binance analysis, inspect the footprint for the latest closed candle. It groups public aggregate trades by estimated price bucket and infers aggressor side from Binance's buyer-maker flag.
+6. Browse or search the concept library, then save a setup to the paper journal. Journal data stays in that browser's local storage.
 
 The screenshot control displays a local image for reference only; this version does not automatically read chart values from screenshots. Use a market pair/URL for calculated analysis.
 
@@ -28,8 +29,11 @@ The workflow in `.github/workflows/deploy.yml` publishes the static app from the
 
 ## Limitations
 
-- Binance public spot candles only; no exchange credentials, order placement, or private account data.
+- Binance public spot candles and aggregate trades only; no exchange credentials, order placement, or private account data.
 - Technical rules are educational examples, not predictions. Markets can move against any setup; verify data and levels before making decisions.
 - Stop/target examples use the most recently closed candle and a 1.5× ATR stop with a 2R target. A directional setup is shown only when EMA20/EMA50 and RSI rules align.
 - Support/resistance marks are approximate clusters of recent pivot highs/lows; the chart may show only levels close to the visible price range.
+- Candle, double-top/bottom, head-and-shoulders, BOS, sweep, equal-swing, and FVG labels are OHLC heuristics; they do not verify institutional activity, unfilled orders, or a complete SMC/ICT methodology.
+- Footprint uses up to 10,000 Binance aggregate trades for the latest closed candle. A cap-limited sample is labeled partial; it is exchange-specific and does not show the full market, hidden orders, or exact participant identity.
+- Historical analogues search only the loaded 200 candles for one nearest normalized close-return shape and show its next five-candle move. A single historical match has no predictive guarantee.
 - The app is client-side and uses Binance's public API, so availability and regional access depend on Binance and the browser.

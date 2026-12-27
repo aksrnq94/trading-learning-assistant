@@ -9,11 +9,18 @@ const journalRows = document.querySelector("#journal-rows");
 const emptyJournal = document.querySelector("#journal-empty");
 const screenshotInput = document.querySelector("#screenshot-input");
 const screenshotPreview = document.querySelector("#screenshot-preview");
+const marketEndpoints = ["https://api.binance.com", "https://api.binance.us", "https://api1.binance.com"];
+const footprintRows = document.querySelector("#footprint-rows");
+let chartMode = "line";
 let currentAnalysis = null;
 let screenshotUrl = null;
+let analysisSequence = 0;
 
 const intervals = new Set(["15m", "1h", "4h", "1d"]);
 const money = (value) => Number.isFinite(value) ? value.toLocaleString("en-US", { maximumFractionDigits: value < 1 ? 6 : 2 }) : "—";
+const footprintPrice = (value, step) => Number.isFinite(value)
+  ? value.toLocaleString("en-US", { maximumFractionDigits: Math.max(2, Math.min(10, Math.ceil(-Math.log10(step)) + 1)) })
+  : "—";
 
 function extractSymbol(raw) {
   const input = raw.trim().toUpperCase();
@@ -140,14 +147,9 @@ function analyze(candles, symbol, interval, source) {
 
 async function fetchMarket(symbol, interval) {
   const query = new URLSearchParams({ symbol, interval, limit: "200" });
-  const endpoints = [
-    "https://api.binance.com",
-    "https://api.binance.us",
-    "https://api1.binance.com",
-  ];
   let rows = null;
   let lastStatus = null;
-  for (const baseUrl of endpoints) {
+  for (const baseUrl of marketEndpoints) {
     try {
       const response = await fetch(`${baseUrl}/api/v3/klines?${query}`);
       lastStatus = response.status;
@@ -173,6 +175,220 @@ async function fetchMarket(symbol, interval) {
   return candles;
 }
 
+function findSwings(candles, fromIndex = 2) {
+  const highs = [];
+  const lows = [];
+  for (let index = fromIndex; index < candles.length - 2; index += 1) {
+    const current = candles[index];
+    const neighbors = candles.slice(index - 2, index + 3);
+    if (neighbors.every((candle, offset) => offset === 2 || current.high > candle.high)) highs.push({ index, price: current.high });
+    if (neighbors.every((candle, offset) => offset === 2 || current.low < candle.low)) lows.push({ index, price: current.low });
+  }
+  return { highs, lows };
+}
+
+function detectPricePatterns(analysis) {
+  const candles = analysis.candles;
+  const last = candles.at(-1);
+  const previous = candles.at(-2);
+  const beforePrevious = candles.at(-3);
+  const candlePatterns = [];
+  const structurePatterns = [];
+  const range = Math.max(last.high - last.low, Number.EPSILON);
+  const body = Math.abs(last.close - last.open);
+  const upperWick = last.high - Math.max(last.open, last.close);
+  const lowerWick = Math.min(last.open, last.close) - last.low;
+
+  if (body / range <= 0.1) candlePatterns.push({ title: "Doji", detail: "Open aur close paas hain — indecision ka candle-shape, reversal proof nahi." });
+  if (previous.close < previous.open && last.close > last.open && last.open <= previous.close && last.close >= previous.open) {
+    candlePatterns.push({ title: "Bullish engulfing", detail: "Latest bullish body ne previous bearish body ko cover kiya." });
+  }
+  if (previous.close > previous.open && last.close < last.open && last.open >= previous.close && last.close <= previous.open) {
+    candlePatterns.push({ title: "Bearish engulfing", detail: "Latest bearish body ne previous bullish body ko cover kiya." });
+  }
+  const middleRange = Math.max(previous.high - previous.low, Number.EPSILON);
+  const firstBodyMidpoint = (beforePrevious.open + beforePrevious.close) / 2;
+  if (beforePrevious.close < beforePrevious.open && Math.abs(previous.close - previous.open) / middleRange < 0.35
+    && last.close > last.open && last.close > firstBodyMidpoint) {
+    candlePatterns.push({ title: "Morning-star-like sequence", detail: "Bearish candle, small middle candle aur stronger bullish close ka 3-candle heuristic." });
+  }
+  if (beforePrevious.close > beforePrevious.open && Math.abs(previous.close - previous.open) / middleRange < 0.35
+    && last.close < last.open && last.close < firstBodyMidpoint) {
+    candlePatterns.push({ title: "Evening-star-like sequence", detail: "Bullish candle, small middle candle aur stronger bearish close ka 3-candle heuristic." });
+  }
+  if (body > 0 && lowerWick >= body * 2 && upperWick <= body) {
+    candlePatterns.push({ title: last.close >= last.open ? "Hammer-like candle" : "Hanging-man-like candle", detail: "Long lower wick buyers ki rejection dikha sakti hai; trend context zaroori hai." });
+  }
+  if (body > 0 && upperWick >= body * 2 && lowerWick <= body) {
+    candlePatterns.push({ title: last.close <= last.open ? "Shooting-star-like candle" : "Inverted-hammer-like candle", detail: "Long upper wick higher prices ki rejection dikha sakti hai." });
+  }
+  if (!candlePatterns.length) candlePatterns.push({ title: "Koi clear single-candle pattern nahi", detail: "Recent candle shapes common simple rules se match nahi hue." });
+
+  const { highs, lows } = findSwings(candles, Math.max(2, candles.length - 100));
+  const prior = candles.slice(-21, -1);
+  const priorHigh = Math.max(...prior.map((candle) => candle.high));
+  const priorLow = Math.min(...prior.map((candle) => candle.low));
+  if (last.close > priorHigh) {
+    structurePatterns.push({ title: "Bullish BOS candidate", detail: `Close ne pichhle 20 candles ka high ${money(priorHigh)} paar kiya.` });
+    if (analysis.ema20.at(-2) < analysis.ema50.at(-2)) {
+      structurePatterns.push({ title: "Possible bullish CHoCH", detail: "Recent EMA context bearish tha aur close ne prior range high break kiya; structure shift confirm nahi." });
+    }
+    const bullishBlock = candles.slice(-6, -1).reverse().find((candle) => candle.close < candle.open);
+    if (bullishBlock) {
+      structurePatterns.push({ title: "Bullish order-block candidate", detail: `Break se pehle ki opposite candle zone ${money(bullishBlock.low)}–${money(bullishBlock.high)} hai; institutional orders ka proof nahi.` });
+    }
+  }
+  else if (last.high > priorHigh && last.close < priorHigh) structurePatterns.push({ title: "Buy-side sweep candidate", detail: `High ${money(last.high)} ne prior high ${money(priorHigh)} sweep kiya, par close wapas neeche raha.` });
+  if (last.close < priorLow) {
+    structurePatterns.push({ title: "Bearish BOS candidate", detail: `Close ne pichhle 20 candles ka low ${money(priorLow)} toda.` });
+    if (analysis.ema20.at(-2) > analysis.ema50.at(-2)) {
+      structurePatterns.push({ title: "Possible bearish CHoCH", detail: "Recent EMA context bullish tha aur close ne prior range low break kiya; structure shift confirm nahi." });
+    }
+    const bearishBlock = candles.slice(-6, -1).reverse().find((candle) => candle.close > candle.open);
+    if (bearishBlock) {
+      structurePatterns.push({ title: "Bearish order-block candidate", detail: `Break se pehle ki opposite candle zone ${money(bearishBlock.low)}–${money(bearishBlock.high)} hai; institutional orders ka proof nahi.` });
+    }
+  }
+  else if (last.low < priorLow && last.close > priorLow) structurePatterns.push({ title: "Sell-side sweep candidate", detail: `Low ${money(last.low)} ne prior low ${money(priorLow)} sweep kiya, par close wapas upar raha.` });
+  const rangeMidpoint = (priorHigh + priorLow) / 2;
+  structurePatterns.push({
+    title: `20-candle range · ${last.close >= rangeMidpoint ? "premium" : "discount"} half`,
+    detail: `Range midpoint ${money(rangeMidpoint)} hai. Premium/discount label isi local range par based hai; range choice badalne se label badal sakta hai.`,
+  });
+
+  const levelTolerance = Math.max(analysis.atr * 0.35, analysis.entry * 0.0005);
+  const lastTwoHighs = highs.slice(-2);
+  const lastTwoLows = lows.slice(-2);
+  if (lastTwoHighs.length === 2 && lastTwoHighs[1].index - lastTwoHighs[0].index >= 4
+    && Math.abs(lastTwoHighs[1].price - lastTwoHighs[0].price) <= levelTolerance) {
+    structurePatterns.push({ title: "Equal highs · buy-side liquidity area", detail: `Do swing highs ${money(lastTwoHighs[0].price)} aur ${money(lastTwoHighs[1].price)} paas hain; exact stop orders visible nahi hote.` });
+    if (last.close < Math.min(lastTwoHighs[0].price, lastTwoHighs[1].price)) {
+      structurePatterns.push({ title: "Possible double top", detail: "Similar swing highs ke baad close neeche hai; neckline/breakout confirmation is heuristic mein include nahi." });
+    }
+  }
+  if (lastTwoLows.length === 2 && lastTwoLows[1].index - lastTwoLows[0].index >= 4
+    && Math.abs(lastTwoLows[1].price - lastTwoLows[0].price) <= levelTolerance) {
+    structurePatterns.push({ title: "Equal lows · sell-side liquidity area", detail: `Do swing lows ${money(lastTwoLows[0].price)} aur ${money(lastTwoLows[1].price)} paas hain; ye estimated zone hai.` });
+    if (last.close > Math.max(lastTwoLows[0].price, lastTwoLows[1].price)) {
+      structurePatterns.push({ title: "Possible double bottom", detail: "Similar swing lows ke baad close upar hai; neckline/breakout confirmation is heuristic mein include nahi." });
+    }
+  }
+  const lastThreeHighs = highs.slice(-3);
+  if (lastThreeHighs.length === 3 && lastThreeHighs[1].price > Math.max(lastThreeHighs[0].price, lastThreeHighs[2].price) + levelTolerance
+    && Math.abs(lastThreeHighs[0].price - lastThreeHighs[2].price) <= levelTolerance * 2) {
+    structurePatterns.push({ title: "Possible head-and-shoulders shape", detail: "Three recent swing highs shoulder-head-shoulder jaisi hain; neckline aur volume confirmation inspect karein." });
+  }
+  const lastThreeLows = lows.slice(-3);
+  if (lastThreeLows.length === 3 && lastThreeLows[1].price < Math.min(lastThreeLows[0].price, lastThreeLows[2].price) - levelTolerance
+    && Math.abs(lastThreeLows[0].price - lastThreeLows[2].price) <= levelTolerance * 2) {
+    structurePatterns.push({ title: "Possible inverse head-and-shoulders shape", detail: "Three recent swing lows inverse pattern jaisi hain; neckline aur volume confirmation inspect karein." });
+  }
+  if (candles.length >= 3) {
+    const first = candles.at(-3);
+    const third = candles.at(-1);
+    if (first.high < third.low) structurePatterns.push({ title: "Bullish FVG candidate", detail: `3-candle gap ${money(first.high)}–${money(third.low)}. Gap fill hona zaroori nahi.` });
+    if (first.low > third.high) structurePatterns.push({ title: "Bearish FVG candidate", detail: `3-candle gap ${money(third.high)}–${money(first.low)}. Gap fill hona zaroori nahi.` });
+  }
+  if (!structurePatterns.length) structurePatterns.push({ title: "Clear structure trigger nahi mila", detail: "Recent 20-candle break, sweep, equal swing ya 3-candle gap rule match nahi hua." });
+  return { candlePatterns, structurePatterns };
+}
+
+function findHistoricalAnalogue(analysis, windowSize = 20, outcomeBars = 5) {
+  const closes = analysis.closes;
+  const currentStart = closes.length - windowSize;
+  const latestReturns = [];
+  for (let index = currentStart + 1; index < closes.length; index += 1) {
+    latestReturns.push(closes[index] / closes[index - 1] - 1);
+  }
+  const scale = (values) => Math.sqrt(values.reduce((sum, value) => sum + value ** 2, 0) / values.length) || 1e-8;
+  const currentScale = scale(latestReturns);
+  let best = null;
+  const lastCandidateStart = currentStart - windowSize - outcomeBars;
+  for (let start = 0; start <= lastCandidateStart; start += 1) {
+    const returns = [];
+    for (let index = start + 1; index < start + windowSize; index += 1) returns.push(closes[index] / closes[index - 1] - 1);
+    const candidateScale = scale(returns);
+    const distance = Math.sqrt(returns.reduce((sum, value, index) => sum + ((value / candidateScale) - (latestReturns[index] / currentScale)) ** 2, 0) / returns.length);
+    if (!best || distance < best.distance) {
+      const matchEnd = start + windowSize - 1;
+      const outcome = (closes[matchEnd + outcomeBars] / closes[matchEnd] - 1) * 100;
+      best = { start, matchEnd, distance, outcome, time: analysis.candles[start].time };
+    }
+  }
+  return best;
+}
+
+async function fetchTradeFootprint(analysis) {
+  const candle = analysis.candles.at(-1);
+  const maxPages = 10;
+  const pageSize = 1000;
+  let trades = [];
+  let endpoint = null;
+  let nextTradeId = null;
+  let reachedCandleEnd = false;
+  for (let page = 0; page < maxPages; page += 1) {
+    let response = null;
+    const endpoints = endpoint ? [endpoint] : marketEndpoints;
+    for (const baseUrl of endpoints) {
+      const query = new URLSearchParams({ symbol: analysis.symbol, limit: String(pageSize) });
+      if (nextTradeId === null) {
+        query.set("startTime", String(candle.time));
+        query.set("endTime", String(candle.closeTime));
+      } else {
+        query.set("fromId", String(nextTradeId));
+      }
+      try {
+        const result = await fetch(`${baseUrl}/api/v3/aggTrades?${query}`);
+        if (result.ok) {
+          response = await result.json();
+          endpoint = baseUrl;
+          break;
+        }
+      } catch {
+        // Try the next public Binance endpoint.
+      }
+    }
+    if (!Array.isArray(response)) throw new Error("Binance trade-level footprint data abhi available nahi hai.");
+    const pageTrades = response
+      .filter((trade) => trade[5] >= candle.time && trade[5] <= candle.closeTime)
+      .map((trade) => ({ id: trade[0], price: Number(trade[1]), quantity: Number(trade[2]), time: trade[5], buyerIsMaker: trade[6] }));
+    trades = trades.concat(pageTrades);
+    const lastTrade = response.at(-1);
+    if (!lastTrade || lastTrade[5] >= candle.closeTime || response.length < pageSize) {
+      reachedCandleEnd = true;
+      break;
+    }
+    nextTradeId = Number(lastTrade[0]) + 1;
+  }
+  if (!trades.length) throw new Error("Selected closed candle mein aggregate trade sample nahi mila.");
+  const step = Math.max(analysis.atr / 20, analysis.entry * 0.00001);
+  const buckets = new Map();
+  let buyTotal = 0;
+  let sellTotal = 0;
+  for (const trade of trades) {
+    const bucketPrice = Math.floor(trade.price / step) * step;
+    const bucket = buckets.get(bucketPrice) || { price: bucketPrice, buy: 0, sell: 0 };
+    if (trade.buyerIsMaker) {
+      bucket.sell += trade.quantity;
+      sellTotal += trade.quantity;
+    } else {
+      bucket.buy += trade.quantity;
+      buyTotal += trade.quantity;
+    }
+    buckets.set(bucketPrice, bucket);
+  }
+  return {
+    trades: trades.length,
+    buyTotal,
+    sellTotal,
+    buckets: [...buckets.values()].sort((a, b) => b.price - a.price),
+    complete: reachedCandleEnd,
+    from: trades[0].time,
+    to: trades.at(-1).time,
+    step,
+  };
+}
+
 function renderChart(analysis) {
   const bounds = canvas.getBoundingClientRect();
   const ratio = window.devicePixelRatio || 1;
@@ -186,6 +402,7 @@ function renderChart(analysis) {
   const series = analysis.closes.slice(start);
   const visible20 = analysis.ema20.slice(start);
   const visible50 = analysis.ema50.slice(start);
+  const visibleCandles = analysis.candles.slice(start);
   const all = series.concat(visible20.filter(Number.isFinite), visible50.filter(Number.isFinite));
   const dataMin = Math.min(...all);
   const dataMax = Math.max(...all);
@@ -217,7 +434,26 @@ function renderChart(analysis) {
     });
     context.stroke();
   };
-  drawSeries(series, "#d4e2dc", 1.5);
+  if (chartMode === "candles") {
+    const candleWidth = Math.max(1, Math.min(7, (right - left) / visibleCandles.length * 0.62));
+    visibleCandles.forEach((candle, index) => {
+      const center = x(index);
+      const bullish = candle.close >= candle.open;
+      const color = bullish ? "#a8f0c2" : "#ff8585";
+      const openY = y(candle.open);
+      const closeY = y(candle.close);
+      context.strokeStyle = color;
+      context.fillStyle = color;
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(center, y(candle.high));
+      context.lineTo(center, y(candle.low));
+      context.stroke();
+      context.fillRect(center - candleWidth / 2, Math.min(openY, closeY), candleWidth, Math.max(1, Math.abs(closeY - openY)));
+    });
+  } else {
+    drawSeries(series, "#d4e2dc", 1.5);
+  }
   drawSeries(visible20, "#a8f0c2", 1.4);
   drawSeries(visible50, "#eeb27c", 1.2);
   for (const level of levels) {
@@ -303,6 +539,106 @@ function renderReasoning(analysis) {
   }
 }
 
+function renderPatternList(selector, items) {
+  const container = document.querySelector(selector);
+  container.replaceChildren();
+  for (const item of items) {
+    const card = document.createElement("div");
+    card.className = "pattern-item";
+    const title = document.createElement("strong");
+    title.textContent = item.title;
+    const detail = document.createElement("p");
+    detail.textContent = item.detail;
+    card.append(title, detail);
+    container.append(card);
+  }
+}
+
+function renderMarketContext(analysis) {
+  const patterns = detectPricePatterns(analysis);
+  renderPatternList("#candle-patterns", patterns.candlePatterns);
+  renderPatternList("#structure-patterns", patterns.structurePatterns);
+  const match = findHistoricalAnalogue(analysis);
+  const container = document.querySelector("#historical-match");
+  container.replaceChildren();
+  if (!match) {
+    const note = document.createElement("p");
+    note.textContent = "Comparison ke liye enough non-overlapping history nahi hai.";
+    container.append(note);
+    return;
+  }
+  const date = document.createElement("strong");
+  date.textContent = new Date(match.time).toLocaleString();
+  const result = document.createElement("p");
+  const sign = match.outcome > 0 ? "+" : "";
+  result.textContent = `Us 20-candle close-return shape ke baad agle 5 candles mein ${sign}${match.outcome.toFixed(2)}% move hua tha.`;
+  const caution = document.createElement("small");
+  caution.textContent = `Nearest historical match · normalized shape distance ${match.distance.toFixed(2)} · past result prediction nahi hai.`;
+  container.append(date, result, caution);
+}
+
+function resetFootprint(messageText, badgeText = "WAITING") {
+  document.querySelector("#footprint-badge").textContent = badgeText;
+  document.querySelector("#footprint-badge").classList.remove("live", "partial");
+  document.querySelector("#footprint-caption").textContent = messageText;
+  document.querySelector("#flow-buy").textContent = "—";
+  document.querySelector("#flow-sell").textContent = "—";
+  document.querySelector("#flow-delta").textContent = "—";
+  footprintRows.replaceChildren();
+  document.querySelector("#footprint-empty").hidden = false;
+}
+
+function renderFootprint(analysis, flow) {
+  const badge = document.querySelector("#footprint-badge");
+  badge.textContent = flow.complete ? "CANDLE COVERED" : "PARTIAL SAMPLE";
+  badge.classList.toggle("live", flow.complete);
+  badge.classList.toggle("partial", !flow.complete);
+  const from = new Date(flow.from).toLocaleTimeString();
+  const to = new Date(flow.to).toLocaleTimeString();
+  document.querySelector("#footprint-caption").textContent =
+    `${analysis.symbol} ${analysis.interval.toUpperCase()} closed candle · ${flow.trades.toLocaleString()} aggregate trades · price bucket ~${footprintPrice(flow.step, flow.step)} · ${from}–${to}${flow.complete ? "" : " · 10,000 trade page cap reached; partial data"}`;
+  const delta = flow.buyTotal - flow.sellTotal;
+  document.querySelector("#flow-buy").textContent = money(flow.buyTotal);
+  document.querySelector("#flow-sell").textContent = money(flow.sellTotal);
+  const deltaElement = document.querySelector("#flow-delta");
+  deltaElement.textContent = `${delta > 0 ? "+" : ""}${money(delta)}`;
+  deltaElement.className = delta >= 0 ? "flow-positive" : "flow-negative";
+  const maxVolume = Math.max(...flow.buckets.map((bucket) => bucket.buy + bucket.sell));
+  footprintRows.replaceChildren();
+  for (const bucket of flow.buckets.slice(0, 24)) {
+    const row = document.createElement("tr");
+    const imbalance = bucket.buy >= bucket.sell * 3 && bucket.buy > 0
+      ? "BUY 3:1"
+      : bucket.sell >= bucket.buy * 3 && bucket.sell > 0
+        ? "SELL 3:1"
+        : "—";
+    const values = [
+      footprintPrice(bucket.price, flow.step),
+      money(bucket.buy),
+      money(bucket.sell),
+      `${bucket.buy - bucket.sell > 0 ? "+" : ""}${money(bucket.buy - bucket.sell)}`,
+      imbalance,
+    ];
+    for (const [index, value] of values.entries()) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      if (index === 1) cell.className = "flow-positive";
+      if (index === 2) cell.className = "flow-negative";
+      if (index === 3) cell.className = bucket.buy >= bucket.sell ? "flow-positive" : "flow-negative";
+      if (index === 4 && imbalance !== "—") cell.className = imbalance.startsWith("BUY") ? "flow-positive" : "flow-negative";
+      if (index === 1 || index === 2) {
+        const bar = document.createElement("span");
+        bar.className = `flow-bar ${index === 1 ? "buy-bar" : "sell-bar"}`;
+        bar.style.width = `${Math.max(2, (index === 1 ? bucket.buy : bucket.sell) / maxVolume * 100)}%`;
+        cell.append(bar);
+      }
+      row.append(cell);
+    }
+    footprintRows.append(row);
+  }
+  document.querySelector("#footprint-empty").hidden = true;
+}
+
 function renderAnalysis(analysis) {
   currentAnalysis = analysis;
   document.querySelector("#result-symbol").childNodes[0].textContent = analysis.symbol;
@@ -343,6 +679,7 @@ function renderAnalysis(analysis) {
   document.querySelector("#nearest-resistance").textContent = resistance
     ? `${money(resistance.price)} · ${resistance.atrDistance.toFixed(1)} ATR upar · ${resistance.touches} touch${resistance.touches === 1 ? "" : "es"}`
     : "Recent swing high nahi mila";
+  renderMarketContext(analysis);
   document.querySelector("#level-entry").textContent = money(analysis.entry);
   document.querySelector("#level-stop").textContent = analysis.stop === null ? "—" : money(analysis.stop);
   document.querySelector("#level-target1").textContent = analysis.target1 === null ? "—" : money(analysis.target1);
@@ -370,8 +707,10 @@ function showError(error) {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  const requestId = ++analysisSequence;
   message.textContent = "Market data load ho raha hai…";
   message.className = "form-message";
+  resetFootprint("Market candles load hone ka intezaar…", "LOADING");
   saveButton.disabled = true;
   const analyzeButton = form.querySelector(".analyze-button");
   const analyzeButtonLabel = document.querySelector("#analyze-button-label");
@@ -382,20 +721,35 @@ form.addEventListener("submit", async (event) => {
     const interval = timeframeInput.value;
     if (!intervals.has(interval)) throw new Error("Timeframe supported nahi hai.");
     const candles = await fetchMarket(symbol, interval);
-    renderAnalysis(analyze(candles, symbol, interval, "live"));
+    if (requestId !== analysisSequence) return;
+    const analysis = analyze(candles, symbol, interval, "live");
+    renderAnalysis(analysis);
     message.textContent = "";
     message.className = "form-message success";
+    resetFootprint("Binance aggregate trade flow load ho raha hai…", "LOADING");
+    try {
+      const footprint = await fetchTradeFootprint(analysis);
+      if (requestId === analysisSequence) renderFootprint(analysis, footprint);
+    } catch (error) {
+      if (requestId === analysisSequence) resetFootprint(error instanceof Error ? error.message : "Footprint data load nahi hua.", "UNAVAILABLE");
+    }
   } catch (error) {
-    showError(error);
+    if (requestId === analysisSequence) showError(error);
   } finally {
-    analyzeButton.classList.remove("loading");
-    analyzeButtonLabel.textContent = "Market analysis";
+    if (requestId === analysisSequence) {
+      analyzeButton.classList.remove("loading");
+      analyzeButtonLabel.textContent = "Market analysis";
+    }
   }
 });
 
 document.querySelector("#demo-button").addEventListener("click", () => {
   try {
+    analysisSequence += 1;
+    form.querySelector(".analyze-button").classList.remove("loading");
+    document.querySelector("#analyze-button-label").textContent = "Market analysis";
     renderAnalysis(analyze(demoCandles(), "BTCUSDT", "1h", "demo"));
+    resetFootprint("Demo candles mein actual Binance trade-level data nahi hota. Live analysis chalayein.", "DEMO ONLY");
     marketInput.value = "BTCUSDT";
     timeframeInput.value = "1h";
     message.textContent = "Demo data illustrative hai; live market data nahi.";
@@ -552,6 +906,33 @@ screenshotInput.addEventListener("change", () => {
   message.textContent = "Screenshot preview ready. App image se chart values abhi extract nahi karta.";
 });
 
+document.querySelectorAll(".chart-mode-button").forEach((button) => {
+  button.addEventListener("click", () => {
+    chartMode = button.dataset.chartMode;
+    document.querySelectorAll(".chart-mode-button").forEach((option) => {
+      option.classList.toggle("active", option === button);
+    });
+    document.querySelector("#chart-price-legend").textContent = chartMode === "candles" ? "OHLC candle" : "Close";
+    canvas.setAttribute("aria-label", chartMode === "candles"
+      ? "Candlestick chart with EMA, support and resistance levels"
+      : "Price chart with EMA, support and resistance levels");
+    if (currentAnalysis) renderChart(currentAnalysis);
+  });
+});
+
+document.querySelector("#concept-search").addEventListener("input", (event) => {
+  const query = event.target.value.trim().toLowerCase();
+  const cards = [...document.querySelectorAll(".lesson-card")];
+  let visible = 0;
+  for (const card of cards) {
+    const matches = `${card.dataset.concept} ${card.textContent}`.toLowerCase().includes(query);
+    card.hidden = !matches;
+    if (matches) visible += 1;
+  }
+  document.querySelector("#concept-empty").hidden = visible > 0;
+});
+
 window.addEventListener("resize", () => { if (currentAnalysis) renderChart(currentAnalysis); });
 renderJournal();
 renderAnalysis(analyze(demoCandles(), "BTCUSDT", "1h", "demo"));
+resetFootprint("Demo candles mein actual Binance trade-level data nahi hota. Live analysis chalayein.", "DEMO ONLY");

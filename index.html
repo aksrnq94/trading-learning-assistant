@@ -67,8 +67,12 @@
               <div><span class="eyebrow">MARKET SNAPSHOT</span><h3 id="result-symbol">BTCUSDT <span id="result-timeframe">· 1H</span></h3></div>
               <span class="data-badge" id="data-badge">DEMO</span>
             </div>
+            <div class="chart-mode" role="group" aria-label="Chart display">
+              <button class="chart-mode-button active" data-chart-mode="line" type="button">Line</button>
+              <button class="chart-mode-button" data-chart-mode="candles" type="button">Candles</button>
+            </div>
             <div class="chart-wrap"><canvas id="price-chart" aria-label="Price chart with EMA, support and resistance levels"></canvas><div id="chart-empty" class="chart-empty" hidden>Analysis ke liye pair enter karein</div></div>
-            <div class="chart-legend"><span><i class="legend-price"></i> Close</span><span><i class="legend-ema20"></i> EMA 20</span><span><i class="legend-ema50"></i> EMA 50</span><span><i class="legend-support"></i> Support</span><span><i class="legend-resistance"></i> Resistance</span></div>
+            <div class="chart-legend"><span><i class="legend-price"></i><span id="chart-price-legend">Close</span></span><span><i class="legend-ema20"></i> EMA 20</span><span><i class="legend-ema50"></i> EMA 50</span><span><i class="legend-support"></i> Support</span><span><i class="legend-resistance"></i> Resistance</span></div>
             <p id="chart-updated" class="chart-updated">Example chart</p>
             <div class="metric-grid">
               <div class="metric"><span>LAST CLOSE</span><strong id="metric-price">—</strong></div>
@@ -85,9 +89,56 @@
         </div>
       </section>
 
+      <section class="context-section" id="market-context">
+        <div class="section-heading">
+          <div><p class="eyebrow">02 / PATTERN LAB</p><h2>Chart par kya dikh raha hai?</h2></div>
+          <span class="educational-tag">Patterns context hain · prediction nahi</span>
+        </div>
+        <div class="context-grid">
+          <article class="panel context-card">
+            <p class="eyebrow">CANDLESTICK READ</p>
+            <h3>Recent candle patterns</h3>
+            <div id="candle-patterns" class="pattern-list"><p>Analysis ke baad patterns yahan aayenge.</p></div>
+          </article>
+          <article class="panel context-card">
+            <p class="eyebrow">SMC / ICT STRUCTURE</p>
+            <h3>Structure & liquidity</h3>
+            <div id="structure-patterns" class="pattern-list"><p>Analysis ke baad structure context yahan aayega.</p></div>
+          </article>
+          <article class="panel context-card history-card">
+            <p class="eyebrow">SAME-PAIR HISTORY</p>
+            <h3>Purane chart se milta-julta setup</h3>
+            <div id="historical-match" class="history-result"><p>Historical comparison ke liye analysis karein.</p></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="footprint-section">
+        <div class="section-heading">
+          <div><p class="eyebrow">03 / TRADE FLOW</p><h2>Footprint · buy vs sell volume</h2></div>
+          <span class="educational-tag">Binance aggregate trades · selected candle</span>
+        </div>
+        <article class="panel footprint-panel">
+          <div class="footprint-header">
+            <div><h3>Price level par kis side ne zyada trade kiya?</h3><p id="footprint-caption" class="muted">Live analysis ke baad latest closed candle ka trade flow load hoga.</p></div>
+            <span id="footprint-badge" class="data-badge">WAITING</span>
+          </div>
+          <div class="flow-metrics">
+            <div><span>BUY-AGGRESSOR · BASE QTY</span><strong id="flow-buy">—</strong></div>
+            <div><span>SELL-AGGRESSOR · BASE QTY</span><strong id="flow-sell">—</strong></div>
+            <div><span>NET DELTA · BASE QTY</span><strong id="flow-delta">—</strong></div>
+          </div>
+          <div class="footprint-table-wrap">
+            <table class="footprint-table"><thead><tr><th>PRICE ZONE</th><th>BUY VOL</th><th>SELL VOL</th><th>DELTA</th><th>IMBALANCE</th></tr></thead><tbody id="footprint-rows"></tbody></table>
+          </div>
+          <p id="footprint-empty" class="empty-state">Demo candle mein actual trade feed nahi hai; live pair analysis se trade-level data load karein.</p>
+          <p class="micro-copy">Binance aggTrades mein buyer-maker flag se aggressor side infer hoti hai. Data cap/API access ke kaaran partial ho sakta hai; footprint poore market ya hidden orders nahi dikhata.</p>
+        </article>
+      </section>
+
       <section class="setup-section">
         <div class="section-heading">
-          <div><p class="eyebrow">02 / RULE-BASED VIEW</p><h2>Setup ka breakdown</h2></div>
+          <div><p class="eyebrow">04 / RULE-BASED VIEW</p><h2>Setup ka breakdown</h2></div>
           <span class="educational-tag">Educational example · signal nahi</span>
         </div>
         <div class="setup-layout">
@@ -123,19 +174,34 @@
 
       <section class="learn-section" id="learn">
         <div class="section-heading">
-          <div><p class="eyebrow">03 / CHHOTE LESSONS</p><h2>Trading ke buniyadi concepts</h2></div>
+          <div><p class="eyebrow">05 / CONCEPT LIBRARY</p><h2>SMC, ICT aur price action seekhein</h2></div>
         </div>
+        <div class="concept-search"><label for="concept-search">Concept dhoondhein</label><input id="concept-search" type="search" placeholder="Jaise FVG, liquidity sweep, order block"></div>
         <div class="lesson-grid">
-          <article class="lesson-card"><span class="lesson-number">01</span><h3>EMA kya batata hai?</h3><p>Exponential Moving Average recent prices ko zyada weight deta hai. EMA 20 ka EMA 50 ke upar hona short-term trend strength ka ek clue hai, pakka signal nahi.</p><span class="lesson-tag">TREND</span></article>
-          <article class="lesson-card"><span class="lesson-number">02</span><h3>RSI ko kaise padhein?</h3><p>RSI momentum ko 0–100 scale par dikhata hai. 70 se upar/30 se neeche overbought ya oversold ka sanket ho sakta hai; trend mein RSI kaafi der extreme reh sakta hai.</p><span class="lesson-tag">MOMENTUM</span></article>
-          <article class="lesson-card"><span class="lesson-number">03</span><h3>ATR aur stop-loss</h3><p>Average True Range volatility ka andaaza hai, direction ka nahi. ATR-based stop price ke normal swings ko dhyan mein rakhta hai, par gap ya fast market mein loss phir bhi badh sakta hai.</p><span class="lesson-tag">RISK</span></article>
-          <article class="lesson-card"><span class="lesson-number">04</span><h3>Risk : Reward (R)</h3><p>Agar stop tak risk $10 aur target ka potential $20 hai, to reward-risk 2R hai. Achha ratio akela profitable system nahi banata; win rate aur discipline bhi matter karte hain.</p><span class="lesson-tag">PLANNING</span></article>
+          <article class="lesson-card" data-concept="market structure smc ict hh hl bos choch"><span class="lesson-number">01</span><h3>Market structure · HH/HL</h3><p>Higher highs aur higher lows up-structure ka simple description hain; lower highs/lows down-structure. Structure timeframe ke hisaab se badal sakta hai.</p><span class="lesson-tag">SMC · STRUCTURE</span></article>
+          <article class="lesson-card" data-concept="bos break of structure"><span class="lesson-number">02</span><h3>BOS · Break of Structure</h3><p>Price jab prior swing ke paar close kare to kuch traders use trend-continuation structure break kehte hain. Sirf wick break ko confirmation na samjhein.</p><span class="lesson-tag">SMC · STRUCTURE</span></article>
+          <article class="lesson-card" data-concept="choch change of character market structure"><span class="lesson-number">03</span><h3>CHoCH · Change of Character</h3><p>Existing swing sequence ke opposite pehla meaningful break possible behavior shift ka clue ho sakta hai; reversal ki guarantee nahi.</p><span class="lesson-tag">SMC · STRUCTURE</span></article>
+          <article class="lesson-card" data-concept="liquidity buy side sell side bsl ssl"><span class="lesson-number">04</span><h3>Buy-side / Sell-side liquidity</h3><p>Visible swing highs ke upar buy stops aur swing lows ke neeche sell stops cluster ho sakte hain. Chart se exact orders ya unki quantity nahi dikhti.</p><span class="lesson-tag">ICT · LIQUIDITY</span></article>
+          <article class="lesson-card" data-concept="equal highs equal lows liquidity pool"><span class="lesson-number">05</span><h3>Equal highs / equal lows</h3><p>Milte-julte swing points par traders liquidity pools mark karte hain. Levels approximate hote hain; har equal high/low sweep nahi hota.</p><span class="lesson-tag">ICT · LIQUIDITY</span></article>
+          <article class="lesson-card" data-concept="liquidity sweep stop run fakeout"><span class="lesson-number">06</span><h3>Liquidity sweep</h3><p>Price swing ke paar jaakar wapas range mein close kare to ise sweep ke roop mein padha ja sakta hai. Is app ka tag OHLC candles ka heuristic hai.</p><span class="lesson-tag">ICT · LIQUIDITY</span></article>
+          <article class="lesson-card" data-concept="order block ob smc"><span class="lesson-number">07</span><h3>Order block</h3><p>SMC traders displacement se pehle ki opposite candle ko possible order-block zone kehte hain. Candle se institutional orders prove nahi hote.</p><span class="lesson-tag">SMC · ZONES</span></article>
+          <article class="lesson-card" data-concept="fair value gap fvg imbalance"><span class="lesson-number">08</span><h3>Fair Value Gap · FVG</h3><p>3-candle sequence mein candle 1 ka high aur candle 3 ka low overlap na kare to bullish gap; ulta ho to bearish gap. Ye price inefficiency ka chart shorthand hai.</p><span class="lesson-tag">ICT · IMBALANCE</span></article>
+          <article class="lesson-card" data-concept="premium discount equilibrium dealing range"><span class="lesson-number">09</span><h3>Premium / Discount</h3><p>Ek selected dealing range ke 50% midpoint se upar premium aur neeche discount kaha jata hai. Range ka chunav subjective hota hai.</p><span class="lesson-tag">ICT · RANGE</span></article>
+          <article class="lesson-card" data-concept="displacement impulse"><span class="lesson-number">10</span><h3>Displacement</h3><p>Badi body aur tez directional move ko displacement kehte hain. Ye momentum dikhata hai, par move sustain hoga ya nahi nahi batata.</p><span class="lesson-tag">ICT · MOMENTUM</span></article>
+          <article class="lesson-card" data-concept="breaker block mitigation block"><span class="lesson-number">11</span><h3>Breaker / Mitigation block</h3><p>Failed ya revisited structure zones ke liye istemal hone wale terms hain. Definitions educators ke beech alag ho sakti hain; pehle apne rules likhein.</p><span class="lesson-tag">SMC · ZONES</span></article>
+          <article class="lesson-card" data-concept="ote optimal trade entry fibonacci"><span class="lesson-number">12</span><h3>OTE · Optimal Trade Entry</h3><p>ICT mein Fibonacci retracement area ko OTE kaha jata hai. Exact swing selection aur fib levels user-defined hain; auto-signal nahi.</p><span class="lesson-tag">ICT · RETRACEMENT</span></article>
+          <article class="lesson-card" data-concept="killzone london new york session"><span class="lesson-number">13</span><h3>Kill zones / sessions</h3><p>London/New York ke selected time windows ko kuch ICT approaches focus karti hain. Exchange timezone, daylight saving aur asset ke hours dhyan mein rakhein.</p><span class="lesson-tag">ICT · TIME</span></article>
+          <article class="lesson-card" data-concept="candlestick doji engulfing hammer shooting star"><span class="lesson-number">14</span><h3>Candlestick patterns</h3><p>Doji, engulfing, hammer aur shooting star candle ke open/high/low/close se bante hain. Context aur confirmation ke bina shape akela weak clue hai.</p><span class="lesson-tag">PRICE ACTION</span></article>
+          <article class="lesson-card" data-concept="footprint delta bid ask volume"><span class="lesson-number">15</span><h3>Footprint / delta</h3><p>Price level par buyer-initiated aur seller-initiated trade volume ka breakdown. Is app mein Binance public aggregate trades ka capped sample use hota hai.</p><span class="lesson-tag">ORDER FLOW</span></article>
+          <article class="lesson-card" data-concept="historical analogue backtest past chart comparison"><span class="lesson-number">16</span><h3>Historical analog</h3><p>Purane candles mein milti-julti return-shape dhoondhkar uske baad ka move dikhaya jata hai. Ek match statistical edge ya future result nahi batata.</p><span class="lesson-tag">HISTORY · CONTEXT</span></article>
+          <article class="lesson-card" data-concept="ema rsi atr risk reward"><span class="lesson-number">17</span><h3>EMA, RSI, ATR & risk</h3><p>EMA trend, RSI momentum aur ATR volatility ka context dete hain. Inmein se koi bhi future price ya safe trade ki guarantee nahi deta.</p><span class="lesson-tag">CORE · RISK</span></article>
         </div>
+        <p id="concept-empty" class="empty-state" hidden>Koi matching concept nahi mila.</p>
       </section>
 
       <section class="journal-section" id="journal">
         <div class="section-heading">
-          <div><p class="eyebrow">04 / PAPER TRADING</p><h2>Aapka practice journal</h2></div>
+          <div><p class="eyebrow">06 / PAPER TRADING</p><h2>Aapka practice journal</h2></div>
           <div class="journal-actions">
             <button id="export-journal" class="text-button" type="button">CSV export</button>
             <button id="clear-journal" class="text-button" type="button">Journal clear karein</button>
