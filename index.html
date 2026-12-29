@@ -14,6 +14,7 @@
     <header class="topbar">
       <a class="brand" href="#" aria-label="TradeSutra home"><span class="brand-mark">T</span> Trade<span>Sutra</span></a>
       <nav aria-label="Main navigation">
+        <a href="#pro-charts">Pro Charts</a>
         <a href="#analyze">Market lab</a>
         <a href="#learn">Seekho</a>
         <a href="#alerts">Alerts</a>
@@ -36,6 +37,22 @@
           <div class="risk-track"><span></span></div>
           <small>Capital bachana bhi strategy hai.</small>
         </div>
+      </section>
+
+      <section class="pro-charts-section" id="pro-charts">
+        <div class="section-heading">
+          <div><p class="eyebrow">PRO CHART WORKSPACE</p><h2>Multi-chart setup</h2></div>
+          <div class="pro-chart-actions">
+            <div class="pro-layout-picker" role="group" aria-label="Chart layout">
+              <button type="button" class="pro-layout-button" data-chart-layout="1">1</button>
+              <button type="button" class="pro-layout-button" data-chart-layout="2">2</button>
+              <button type="button" class="pro-layout-button active" data-chart-layout="4">4</button>
+            </div>
+            <button type="button" id="pro-refresh-all" class="text-button">Refresh all ↻</button>
+          </div>
+        </div>
+        <p class="pro-chart-disclaimer">Binance spot data · 1m–1W · EMA, SMA, Bollinger Bands, loaded-range VWAP, RSI, MACD, ATR aur volume. Har chart ka pair/timeframe alag set karein; crosshair aur custom price levels available hain. Custom workspace hai—TradingView licensed library/premium subscription nahi.</p>
+        <div class="pro-chart-grid layout-4" id="pro-chart-grid"></div>
       </section>
 
       <section class="workspace" id="analyze">

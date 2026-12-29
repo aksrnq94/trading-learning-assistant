@@ -15,6 +15,9 @@ const marketEndpoints = ["https://api.binance.com", "https://api.binance.us", "h
 const footprintRows = document.querySelector("#footprint-rows");
 const MIN_REWARD_RISK_RATIO = 2;
 const liveQuotes = new Map();
+const proChartStates = [];
+let proChartsInitialized = false;
+let proChartLayout = 4;
 let chartMode = "line";
 let currentAnalysis = null;
 let screenshotUrl = null;
@@ -228,8 +231,8 @@ function analyze(candles, symbol, interval, source, market = {}) {
   };
 }
 
-async function fetchMarket(symbol, interval) {
-  const query = new URLSearchParams({ symbol, interval, limit: "200" });
+async function fetchMarket(symbol, interval, limit = 200) {
+  const query = new URLSearchParams({ symbol, interval, limit: String(limit) });
   let rows = null;
   let lastStatus = null;
   for (const baseUrl of marketEndpoints) {
@@ -249,7 +252,7 @@ async function fetchMarket(symbol, interval) {
     throw new Error("Live market data abhi available nahi hai. Internet/Binance access check karein ya Demo data dekhein.");
   }
   if (!Array.isArray(rows)) throw new Error("Binance se anjaan response mila.");
-  let candles = rows.map((row) => ({ time: row[0], closeTime: row[6], open: Number(row[1]), high: Number(row[2]), low: Number(row[3]), close: Number(row[4]) }));
+  let candles = rows.map((row) => ({ time: row[0], closeTime: row[6], open: Number(row[1]), high: Number(row[2]), low: Number(row[3]), close: Number(row[4]), volume: Number(row[5]) }));
   const now = Date.now();
   if (candles.length && candles[candles.length - 1].closeTime > now) candles = candles.slice(0, -1);
   if (candles.some((candle) => !Number.isFinite(candle.close) || !Number.isFinite(candle.high) || !Number.isFinite(candle.low))) {
@@ -283,6 +286,490 @@ async function fetchLivePrice(symbol) {
     }
   }
   throw new Error(lastStatus ? `Live quote unavailable (HTTP ${lastStatus}).` : "Binance se live quote nahi mila.");
+}
+
+function simpleMovingAverage(values, period) {
+  const output = Array(values.length).fill(null);
+  if (values.length < period) return output;
+  let total = values.slice(0, period).reduce((sum, value) => sum + value, 0);
+  output[period - 1] = total / period;
+  for (let index = period; index < values.length; index += 1) {
+    total += values[index] - values[index - period];
+    output[index] = total / period;
+  }
+  return output;
+}
+
+function bollingerBands(values, period = 20, multiplier = 2) {
+  const middle = simpleMovingAverage(values, period);
+  const upper = Array(values.length).fill(null);
+  const lower = Array(values.length).fill(null);
+  for (let index = period - 1; index < values.length; index += 1) {
+    const window = values.slice(index - period + 1, index + 1);
+    const mean = middle[index];
+    const deviation = Math.sqrt(window.reduce((sum, value) => sum + (value - mean) ** 2, 0) / period);
+    upper[index] = mean + multiplier * deviation;
+    lower[index] = mean - multiplier * deviation;
+  }
+  return { middle, upper, lower };
+}
+
+function rsiSeries(values, period = 14) {
+  const output = Array(values.length).fill(null);
+  if (values.length <= period) return output;
+  let gain = 0;
+  let loss = 0;
+  for (let index = 1; index <= period; index += 1) {
+    const change = values[index] - values[index - 1];
+    gain += Math.max(change, 0);
+    loss += Math.max(-change, 0);
+  }
+  gain /= period;
+  loss /= period;
+  output[period] = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
+  for (let index = period + 1; index < values.length; index += 1) {
+    const change = values[index] - values[index - 1];
+    gain = (gain * (period - 1) + Math.max(change, 0)) / period;
+    loss = (loss * (period - 1) + Math.max(-change, 0)) / period;
+    output[index] = loss === 0 ? (gain === 0 ? 50 : 100) : 100 - 100 / (1 + gain / loss);
+  }
+  return output;
+}
+
+function atrSeries(candles, period = 14) {
+  const output = Array(candles.length).fill(null);
+  const ranges = [];
+  for (let index = 1; index < candles.length; index += 1) {
+    const candle = candles[index];
+    ranges.push(Math.max(candle.high - candle.low, Math.abs(candle.high - candles[index - 1].close), Math.abs(candle.low - candles[index - 1].close)));
+    if (ranges.length >= period) {
+      output[index] = ranges.slice(-period).reduce((sum, value) => sum + value, 0) / period;
+    }
+  }
+  return output;
+}
+
+function buildProIndicators(candles) {
+  const closes = candles.map((candle) => candle.close);
+  const macdLine = Array(closes.length).fill(null);
+  const fast = ema(closes, 12);
+  const slow = ema(closes, 26);
+  for (let index = 0; index < closes.length; index += 1) {
+    if (Number.isFinite(fast[index]) && Number.isFinite(slow[index])) macdLine[index] = fast[index] - slow[index];
+  }
+  const validMacd = macdLine.slice(25);
+  const signalValues = ema(validMacd, 9);
+  const signal = Array(closes.length).fill(null);
+  signalValues.forEach((value, index) => { signal[index + 25] = value; });
+  const histogram = macdLine.map((value, index) => Number.isFinite(value) && Number.isFinite(signal[index]) ? value - signal[index] : null);
+  let totalVolume = 0;
+  let volumeWeighted = 0;
+  const vwap = candles.map((candle) => {
+    const volume = Number.isFinite(candle.volume) ? candle.volume : 0;
+    totalVolume += volume;
+    volumeWeighted += ((candle.high + candle.low + candle.close) / 3) * volume;
+    return totalVolume > 0 ? volumeWeighted / totalVolume : null;
+  });
+  return {
+    ema20: ema(closes, 20),
+    ema50: ema(closes, 50),
+    ema200: ema(closes, 200),
+    sma20: simpleMovingAverage(closes, 20),
+    bollinger: bollingerBands(closes),
+    vwap,
+    rsi: rsiSeries(closes),
+    macd: { line: macdLine, signal, histogram },
+    atr: atrSeries(candles),
+  };
+}
+
+function selectedProIndicators(state) {
+  return Object.fromEntries([...state.indicatorInputs].map(([name, input]) => [name, input.checked]));
+}
+
+function renderProChart(state) {
+  if (!state.market) return;
+  const canvas = state.canvas;
+  const bounds = canvas.getBoundingClientRect();
+  if (bounds.width < 2 || bounds.height < 2) return;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.floor(bounds.width * ratio);
+  canvas.height = Math.floor(bounds.height * ratio);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const width = bounds.width;
+  const height = bounds.height;
+  ctx.clearRect(0, 0, width, height);
+  const candles = state.market.candles;
+  const start = Math.max(0, candles.length - 120);
+  const visible = candles.slice(start);
+  const indicators = state.indicators;
+  const enabled = selectedProIndicators(state);
+  const lowerPanels = [
+    enabled.VOL && "VOL",
+    enabled.RSI && "RSI",
+    enabled.MACD && "MACD",
+    enabled.ATR && "ATR",
+  ].filter(Boolean);
+  const left = 12;
+  const right = width - 72;
+  const top = 14;
+  const axisBottom = 20;
+  const lowerHeight = Math.min(54, Math.max(40, height * 0.16));
+  const priceBottom = height - axisBottom - lowerPanels.length * lowerHeight;
+  const x = (index) => left + (right - left) * index / Math.max(1, visible.length - 1);
+  const priceValues = [];
+  for (let index = start; index < candles.length; index += 1) {
+    priceValues.push(candles[index].low, candles[index].high);
+  }
+  const overlaySeries = [];
+  if (enabled.EMA20) overlaySeries.push([indicators.ema20, "#78d9a1"]);
+  if (enabled.EMA50) overlaySeries.push([indicators.ema50, "#efb37d"]);
+  if (enabled.EMA200) overlaySeries.push([indicators.ema200, "#ba9cff"]);
+  if (enabled.SMA20) overlaySeries.push([indicators.sma20, "#75b9ff"]);
+  if (enabled.VWAP) overlaySeries.push([indicators.vwap, "#f2db78"]);
+  if (enabled.BB) overlaySeries.push([indicators.bollinger.upper, "#d59cff"], [indicators.bollinger.lower, "#d59cff"]);
+  for (const [values] of overlaySeries) {
+    priceValues.push(...values.slice(start).filter(Number.isFinite));
+  }
+  for (const line of state.priceLevels) priceValues.push(line.price);
+  if (Number.isFinite(state.market.livePrice)) priceValues.push(state.market.livePrice);
+  const min = Math.min(...priceValues);
+  const max = Math.max(...priceValues);
+  const range = Math.max(max - min, max * 0.001);
+  const y = (price) => priceBottom - (price - min + range * 0.04) / (range * 1.08) * (priceBottom - top);
+  state.plotGeometry = { min, max, range, top, priceBottom, left, right };
+  const drawLine = (values, color, lineWidth = 1.4) => {
+    ctx.beginPath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    let started = false;
+    values.slice(start).forEach((value, index) => {
+      if (!Number.isFinite(value)) return;
+      if (!started) { ctx.moveTo(x(index), y(value)); started = true; }
+      else ctx.lineTo(x(index), y(value));
+    });
+    ctx.stroke();
+  };
+  ctx.strokeStyle = "#26333b";
+  ctx.lineWidth = 1;
+  for (let line = 0; line < 5; line += 1) {
+    const lineY = top + (priceBottom - top) * line / 4;
+    ctx.beginPath(); ctx.moveTo(left, lineY); ctx.lineTo(right, lineY); ctx.stroke();
+    ctx.fillStyle = "#7f8e89";
+    ctx.font = "9px monospace";
+    ctx.textAlign = "left";
+    ctx.fillText(money(max - (max - min) * line / 4), right + 5, lineY + 3);
+  }
+  if (enabled.BB) {
+    const upper = indicators.bollinger.upper.slice(start);
+    const lower = indicators.bollinger.lower.slice(start);
+    ctx.beginPath();
+    upper.forEach((value, index) => {
+      if (Number.isFinite(value)) ctx.lineTo(x(index), y(value));
+    });
+    for (let index = lower.length - 1; index >= 0; index -= 1) {
+      if (Number.isFinite(lower[index])) ctx.lineTo(x(index), y(lower[index]));
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#d59cff12";
+    ctx.fill();
+    drawLine(indicators.bollinger.upper, "#c397e8");
+    drawLine(indicators.bollinger.lower, "#c397e8");
+  }
+  if (state.chartMode === "candles") {
+    const candleWidth = Math.max(1, Math.min(7, (right - left) / visible.length * 0.65));
+    visible.forEach((candle, index) => {
+      const center = x(index);
+      const rising = candle.close >= candle.open;
+      const color = rising ? "#a8f0c2" : "#ff8585";
+      const openY = y(candle.open);
+      const closeY = y(candle.close);
+      const bodyLeft = center - candleWidth / 2;
+      const bodyTop = Math.min(openY, closeY);
+      const bodyHeight = Math.max(1, Math.abs(closeY - openY));
+      const depth = Math.max(1, Math.min(3, candleWidth * 0.4));
+      ctx.strokeStyle = color;
+      ctx.beginPath(); ctx.moveTo(center, y(candle.high)); ctx.lineTo(center, y(candle.low)); ctx.stroke();
+      ctx.fillStyle = rising ? "#478b68" : "#a84452";
+      ctx.beginPath();
+      ctx.moveTo(bodyLeft + candleWidth, bodyTop);
+      ctx.lineTo(bodyLeft + candleWidth + depth, bodyTop - depth);
+      ctx.lineTo(bodyLeft + candleWidth + depth, bodyTop + bodyHeight - depth);
+      ctx.lineTo(bodyLeft + candleWidth, bodyTop + bodyHeight);
+      ctx.closePath(); ctx.fill();
+      const gradient = ctx.createLinearGradient(bodyLeft, 0, bodyLeft + candleWidth, 0);
+      gradient.addColorStop(0, rising ? "#65b88a" : "#d95d69");
+      gradient.addColorStop(0.45, color);
+      gradient.addColorStop(1, rising ? "#6fc794" : "#ed6c78");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(bodyLeft, bodyTop, candleWidth, bodyHeight);
+      ctx.fillStyle = rising ? "#d1ffe1" : "#ffc3c6";
+      ctx.fillRect(bodyLeft, bodyTop, Math.max(1, candleWidth * 0.18), bodyHeight);
+    });
+  } else {
+    drawLine(candles.map((candle) => candle.close), "#dce8e2", 1.7);
+  }
+  for (const [values, color] of overlaySeries) {
+    if (enabled.BB && (values === indicators.bollinger.upper || values === indicators.bollinger.lower)) continue;
+    drawLine(values, color);
+  }
+  for (const level of state.priceLevels) {
+    const levelY = y(level.price);
+    ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#ffe17d"; ctx.beginPath(); ctx.moveTo(left, levelY); ctx.lineTo(right, levelY); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = "#ffe17d"; ctx.font = "9px monospace"; ctx.fillText(`LEVEL ${money(level.price)}`, right + 5, levelY - 5);
+  }
+  if (Number.isFinite(state.market.livePrice)) {
+    const liveY = y(state.market.livePrice);
+    ctx.save(); ctx.setLineDash([2, 4]); ctx.strokeStyle = "#a7c7ff"; ctx.beginPath(); ctx.moveTo(left, liveY); ctx.lineTo(right, liveY); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = "#a7c7ff"; ctx.font = "9px monospace"; ctx.fillText(`LIVE ${money(state.market.livePrice)}`, right + 5, liveY - 5);
+  }
+  const panelTop = priceBottom + axisBottom;
+  lowerPanels.forEach((name, panelIndex) => {
+    const panelY = panelTop + panelIndex * lowerHeight;
+    const panelBottom = panelY + lowerHeight - 4;
+    ctx.strokeStyle = "#26333b"; ctx.beginPath(); ctx.moveTo(left, panelY); ctx.lineTo(right, panelY); ctx.stroke();
+    ctx.fillStyle = "#91a29a"; ctx.font = "9px monospace"; ctx.fillText(name, left + 2, panelY + 11);
+    if (name === "VOL") {
+      const maxVolume = Math.max(1, ...visible.map((candle) => candle.volume || 0));
+      visible.forEach((candle, index) => {
+        const barHeight = (candle.volume || 0) / maxVolume * (lowerHeight - 18);
+        ctx.fillStyle = candle.close >= candle.open ? "#68c99499" : "#f0787899";
+        ctx.fillRect(x(index) - 1.5, panelBottom - barHeight, 3, barHeight);
+      });
+    } else if (name === "RSI") {
+      const values = indicators.rsi.slice(start);
+      for (const threshold of [30, 70]) {
+        const thresholdY = panelBottom - threshold / 100 * (lowerHeight - 18);
+        ctx.save(); ctx.setLineDash([3, 4]); ctx.strokeStyle = "#53645b"; ctx.beginPath(); ctx.moveTo(left, thresholdY); ctx.lineTo(right, thresholdY); ctx.stroke(); ctx.restore();
+      }
+      ctx.beginPath(); ctx.strokeStyle = "#d7a4ff"; ctx.lineWidth = 1.3;
+      values.forEach((value, index) => {
+        if (!Number.isFinite(value)) return;
+        const valueY = panelBottom - value / 100 * (lowerHeight - 18);
+        if (index === 0 || !Number.isFinite(values[index - 1])) ctx.moveTo(x(index), valueY);
+        else ctx.lineTo(x(index), valueY);
+      });
+      ctx.stroke();
+    } else if (name === "MACD") {
+      const maxMacd = Math.max(1e-8, ...indicators.macd.line.slice(start).filter(Number.isFinite).map(Math.abs), ...indicators.macd.signal.slice(start).filter(Number.isFinite).map(Math.abs));
+      const mid = panelY + lowerHeight / 2;
+      ctx.strokeStyle = "#53645b"; ctx.beginPath(); ctx.moveTo(left, mid); ctx.lineTo(right, mid); ctx.stroke();
+      visible.forEach((_, index) => {
+        const value = indicators.macd.histogram[start + index];
+        if (!Number.isFinite(value)) return;
+        const barHeight = Math.abs(value) / maxMacd * (lowerHeight * 0.38);
+        ctx.fillStyle = value >= 0 ? "#65c991" : "#f07878";
+        ctx.fillRect(x(index) - 1, value >= 0 ? mid - barHeight : mid, 2, barHeight);
+      });
+      const macdY = (value) => mid - value / maxMacd * (lowerHeight * 0.38);
+      for (const [values, color] of [[indicators.macd.line, "#82c6ff"], [indicators.macd.signal, "#efb37d"]]) {
+        ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 1.2;
+        values.slice(start).forEach((value, index) => {
+          if (!Number.isFinite(value)) return;
+          if (index === 0 || !Number.isFinite(values[start + index - 1])) ctx.moveTo(x(index), macdY(value));
+          else ctx.lineTo(x(index), macdY(value));
+        });
+        ctx.stroke();
+      }
+    } else {
+      const values = indicators.atr.slice(start);
+      const finite = values.filter(Number.isFinite);
+      const maxAtr = Math.max(1e-8, ...finite);
+      ctx.beginPath(); ctx.strokeStyle = "#f4ce79"; ctx.lineWidth = 1.3;
+      values.forEach((value, index) => {
+        if (!Number.isFinite(value)) return;
+        const valueY = panelBottom - value / maxAtr * (lowerHeight - 18);
+        if (index === 0 || !Number.isFinite(values[index - 1])) ctx.moveTo(x(index), valueY);
+        else ctx.lineTo(x(index), valueY);
+      });
+      ctx.stroke();
+    }
+  });
+  ctx.fillStyle = "#84928d"; ctx.font = "9px monospace"; ctx.textAlign = "left";
+  ctx.fillText(new Date(visible[0].time).toLocaleDateString(), left, height - 4);
+  ctx.textAlign = "right";
+  ctx.fillText(new Date(visible.at(-1).time).toLocaleString(), right, height - 4);
+  ctx.textAlign = "left";
+  if (Number.isInteger(state.hoverIndex) && state.hoverIndex >= 0 && state.hoverIndex < visible.length) {
+    const index = state.hoverIndex;
+    const candle = visible[index];
+    const hoverX = x(index);
+    ctx.save(); ctx.setLineDash([3, 4]); ctx.strokeStyle = "#d4e2dc88"; ctx.beginPath(); ctx.moveTo(hoverX, top); ctx.lineTo(hoverX, height - axisBottom); ctx.stroke(); ctx.restore();
+    const tooltip = `${new Date(candle.time).toLocaleString()}  O ${money(candle.open)} H ${money(candle.high)} L ${money(candle.low)} C ${money(candle.close)}`;
+    ctx.fillStyle = "#101820e8"; ctx.fillRect(left, 1, Math.min(right - left, ctx.measureText(tooltip).width + 12), 14);
+    ctx.fillStyle = "#e3ece7"; ctx.font = "9px monospace"; ctx.fillText(tooltip, left + 4, 11);
+    state.status.textContent = `O ${money(candle.open)} · H ${money(candle.high)} · L ${money(candle.low)} · C ${money(candle.close)} · Vol ${money(candle.volume || 0)}`;
+  } else {
+    state.status.textContent = `${state.market.symbol} · ${state.market.interval} · ${visible.length} candles · ${new Date(state.market.fetchedAt).toLocaleTimeString()}`;
+  }
+}
+
+async function loadProChart(state) {
+  state.loadButton.disabled = true;
+  try {
+    const symbol = extractSymbol(state.symbolInput.value);
+    const interval = state.intervalInput.value;
+    state.status.textContent = `Loading ${symbol} ${interval}…`;
+    const market = await fetchMarket(symbol, interval, 300);
+    state.market = { ...market, symbol, interval };
+    state.indicators = buildProIndicators(market.candles);
+    state.priceLevels = [];
+    state.hoverIndex = null;
+    state.drawingLevel = false;
+    state.drawButton.classList.remove("active");
+    renderProChart(state);
+  } catch (error) {
+    state.status.textContent = error instanceof Error ? error.message : "Chart data load nahi hua.";
+  } finally {
+    state.loadButton.disabled = false;
+  }
+}
+
+function applyProChartLayout(layout) {
+  proChartLayout = [1, 2, 4].includes(layout) ? layout : 4;
+  const grid = document.querySelector("#pro-chart-grid");
+  grid.className = `pro-chart-grid layout-${proChartLayout}`;
+  proChartStates.forEach((state, index) => { state.panel.hidden = index >= proChartLayout; });
+  document.querySelectorAll(".pro-layout-button").forEach((button) => {
+    button.classList.toggle("active", Number(button.dataset.chartLayout) === proChartLayout);
+  });
+}
+
+function createProChartPanel(index, symbol, interval) {
+  const panel = document.createElement("article");
+  panel.className = "panel pro-chart-panel";
+  const header = document.createElement("div");
+  header.className = "pro-panel-heading";
+  const title = document.createElement("strong");
+  title.textContent = `CHART ${String(index + 1).padStart(2, "0")}`;
+  const status = document.createElement("small");
+  status.textContent = "Pair aur timeframe load karein.";
+  header.append(title, status);
+  const controls = document.createElement("div");
+  controls.className = "pro-panel-controls";
+  const symbolInput = document.createElement("input");
+  symbolInput.value = symbol;
+  symbolInput.maxLength = 20;
+  symbolInput.setAttribute("aria-label", `Chart ${index + 1} Binance pair`);
+  const intervalInput = document.createElement("select");
+  for (const value of ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value.toUpperCase();
+    option.selected = value === interval;
+    intervalInput.append(option);
+  }
+  const loadButton = document.createElement("button");
+  loadButton.type = "button";
+  loadButton.className = "chart-load-button";
+  loadButton.textContent = "Load";
+  const modeInput = document.createElement("select");
+  modeInput.setAttribute("aria-label", `Chart ${index + 1} type`);
+  for (const [value, label] of [["candles", "Candles"], ["line", "Line"]]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    modeInput.append(option);
+  }
+  const fullScreenButton = document.createElement("button");
+  fullScreenButton.type = "button";
+  fullScreenButton.className = "chart-tool-button";
+  fullScreenButton.textContent = "Full screen";
+  controls.append(symbolInput, intervalInput, loadButton, modeInput, fullScreenButton);
+  const indicatorBar = document.createElement("div");
+  indicatorBar.className = "pro-indicator-bar";
+  const indicatorInputs = new Map();
+  for (const [name, label] of [
+    ["EMA20", "EMA 20"], ["EMA50", "EMA 50"], ["EMA200", "EMA 200"], ["SMA20", "SMA 20"],
+    ["BB", "BB 20/2"], ["VWAP", "VWAP"], ["VOL", "Volume"], ["RSI", "RSI 14"], ["MACD", "MACD"], ["ATR", "ATR 14"],
+  ]) {
+    const wrapper = document.createElement("label");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = ["EMA20", "EMA50", "VOL"].includes(name);
+    checkbox.addEventListener("change", () => renderProChart(state));
+    wrapper.append(checkbox, document.createTextNode(label));
+    indicatorBar.append(wrapper);
+    indicatorInputs.set(name, checkbox);
+  }
+  const chartWrap = document.createElement("div");
+  chartWrap.className = "pro-canvas-wrap";
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-label", `Interactive Binance ${symbol} chart`);
+  chartWrap.append(canvas);
+  const drawingControls = document.createElement("div");
+  drawingControls.className = "pro-drawing-controls";
+  const drawButton = document.createElement("button");
+  drawButton.type = "button";
+  drawButton.className = "chart-tool-button";
+  drawButton.textContent = "Add horizontal level";
+  const clearButton = document.createElement("button");
+  clearButton.type = "button";
+  clearButton.className = "chart-tool-button";
+  clearButton.textContent = "Clear drawings";
+  drawingControls.append(drawButton, clearButton);
+  panel.append(header, controls, indicatorBar, chartWrap, drawingControls);
+  const state = {
+    panel, status, symbolInput, intervalInput, loadButton, modeInput, fullScreenButton,
+    indicatorInputs, canvas, drawButton, priceLevels: [], chartMode: "candles",
+    market: null, indicators: null, drawingLevel: false, hoverIndex: null,
+  };
+  loadButton.addEventListener("click", () => {
+    void loadProChart(state);
+  });
+  modeInput.addEventListener("change", () => { state.chartMode = modeInput.value; renderProChart(state); });
+  fullScreenButton.addEventListener("click", async () => {
+    try {
+      if (!document.fullscreenElement) await panel.requestFullscreen();
+      else await document.exitFullscreen();
+      renderProChart(state);
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : "Fullscreen available nahi hai.";
+    }
+  });
+  drawButton.addEventListener("click", () => {
+    state.drawingLevel = !state.drawingLevel;
+    drawButton.classList.toggle("active", state.drawingLevel);
+    status.textContent = state.drawingLevel ? "Chart par click karke horizontal level place karein." : "Drawing mode off.";
+  });
+  clearButton.addEventListener("click", () => { state.priceLevels = []; renderProChart(state); });
+  canvas.addEventListener("pointermove", (event) => {
+    const bounds = canvas.getBoundingClientRect();
+    const xPosition = event.clientX - bounds.left;
+    const plotWidth = bounds.width - 84;
+    const candleCount = Math.min(120, state.market?.candles.length || 0);
+    if (candleCount < 1) return;
+    state.hoverIndex = Math.max(0, Math.min(candleCount - 1, Math.round((xPosition - 12) / Math.max(1, plotWidth - 12) * (candleCount - 1))));
+    renderProChart(state);
+  });
+  canvas.addEventListener("pointerleave", () => { state.hoverIndex = null; if (state.market) renderProChart(state); });
+  canvas.addEventListener("click", (event) => {
+    if (!state.drawingLevel || !state.market) return;
+    const bounds = canvas.getBoundingClientRect();
+    const geometry = state.plotGeometry;
+    const clickY = event.clientY - bounds.top;
+    if (!geometry || clickY < geometry.top || clickY > geometry.priceBottom) return;
+    const value = geometry.min - geometry.range * 0.04
+      + (geometry.priceBottom - clickY) / Math.max(1, geometry.priceBottom - geometry.top) * geometry.range * 1.08;
+    if (!Number.isFinite(value) || value <= 0) return;
+    state.priceLevels.push({ price: value });
+    state.drawingLevel = false;
+    drawButton.classList.remove("active");
+    renderProChart(state);
+  });
+  proChartStates.push(state);
+  return state;
+}
+
+function initializeProCharts() {
+  if (proChartsInitialized) return;
+  proChartsInitialized = true;
+  const symbols = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"];
+  const intervals = ["15m", "1h", "4h", "1d"];
+  symbols.forEach((symbol, index) => createProChartPanel(index, symbol, intervals[index]));
+  applyProChartLayout(proChartLayout);
+  void Promise.all(proChartStates.map((state) => loadProChart(state)));
 }
 
 function findSwings(candles, fromIndex = 2) {
@@ -1560,9 +2047,25 @@ document.querySelector("#clear-alerts").addEventListener("click", () => {
   }
 });
 
-window.addEventListener("resize", () => { if (currentAnalysis) renderChart(currentAnalysis); });
+document.querySelectorAll(".pro-layout-button").forEach((button) => {
+  button.addEventListener("click", () => {
+    initializeProCharts();
+    applyProChartLayout(Number(button.dataset.chartLayout));
+  });
+});
+document.querySelector("#pro-refresh-all").addEventListener("click", () => {
+  initializeProCharts();
+  void Promise.all(proChartStates.slice(0, proChartLayout).map((state) => loadProChart(state)));
+});
+document.querySelector('a[href="#pro-charts"]').addEventListener("click", initializeProCharts);
+window.addEventListener("resize", () => {
+  if (currentAnalysis) renderChart(currentAnalysis);
+  for (const state of proChartStates) renderProChart(state);
+});
+document.addEventListener("fullscreenchange", () => { for (const state of proChartStates) renderProChart(state); });
 renderJournal();
 window.setInterval(refreshJournalQuotes, 60_000);
 renderAlertFeed();
 renderAnalysis(analyze(demoCandles(), "BTCUSDT", "1h", "demo"));
 resetFootprint("Demo candles mein actual Binance trade-level data nahi hota. Live analysis chalayein.", "DEMO ONLY");
+if (window.location.hash === "#pro-charts") initializeProCharts();
