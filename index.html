@@ -68,13 +68,17 @@
               <div><span class="eyebrow">MARKET SNAPSHOT</span><h3 id="result-symbol">BTCUSDT <span id="result-timeframe">· 1H</span></h3></div>
               <span class="data-badge" id="data-badge">DEMO</span>
             </div>
-            <div class="chart-mode" role="group" aria-label="Chart display">
-              <button class="chart-mode-button active" data-chart-mode="line" type="button">Line</button>
-              <button class="chart-mode-button" data-chart-mode="candles" type="button">Candles</button>
+            <div class="chart-toolbar">
+              <label class="liquidity-toggle"><input id="liquidity-toggle" type="checkbox" checked> Liquidity zones</label>
+              <div class="chart-mode" role="group" aria-label="Chart display">
+                <button class="chart-mode-button active" data-chart-mode="line" type="button">Line</button>
+                <button class="chart-mode-button" data-chart-mode="candles" type="button">Candles</button>
+              </div>
             </div>
-            <div class="chart-wrap"><canvas id="price-chart" aria-label="Price chart with EMA, support and resistance levels"></canvas><div id="chart-empty" class="chart-empty" hidden>Analysis ke liye pair enter karein</div></div>
-            <div class="chart-legend"><span><i class="legend-price"></i><span id="chart-price-legend">Close</span></span><span><i class="legend-ema20"></i> EMA 20</span><span><i class="legend-ema50"></i> EMA 50</span><span><i class="legend-support"></i> Support</span><span><i class="legend-resistance"></i> Resistance</span></div>
+            <div class="chart-wrap"><canvas id="price-chart" aria-label="Price chart with EMA, support, resistance, and liquidity zones"></canvas><div id="chart-empty" class="chart-empty" hidden>Analysis ke liye pair enter karein</div></div>
+            <div class="chart-legend"><span><i class="legend-price"></i><span id="chart-price-legend">Close</span></span><span><i class="legend-ema20"></i> EMA 20</span><span><i class="legend-ema50"></i> EMA 50</span><span><i class="legend-support"></i> Support</span><span><i class="legend-resistance"></i> Resistance</span><span><i class="legend-live"></i> Live</span><span><i class="legend-bsl"></i> BSL</span><span><i class="legend-ssl"></i> SSL</span></div>
             <p id="chart-updated" class="chart-updated">Example chart</p>
+            <p id="chart-note" class="chart-note">BSL/SSL estimated repeated swing highs/lows hain; actual resting orders chart par visible nahi hote.</p>
             <div class="metric-grid">
               <div class="metric"><span>LAST CLOSE</span><strong id="metric-price">—</strong></div>
               <div class="metric"><span>RSI (14)</span><strong id="metric-rsi">—</strong></div>

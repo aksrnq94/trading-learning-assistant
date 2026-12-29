@@ -9,6 +9,7 @@ const journalRows = document.querySelector("#journal-rows");
 const emptyJournal = document.querySelector("#journal-empty");
 const screenshotInput = document.querySelector("#screenshot-input");
 const screenshotPreview = document.querySelector("#screenshot-preview");
+const liquidityToggle = document.querySelector("#liquidity-toggle");
 const marketEndpoints = ["https://api.binance.com", "https://api.binance.us", "https://api1.binance.com"];
 const footprintRows = document.querySelector("#footprint-rows");
 let chartMode = "line";
@@ -128,7 +129,43 @@ function findKeyLevels(candles, price, volatility) {
   };
 }
 
-function analyze(candles, symbol, interval, source) {
+function findLiquidityZones(candles, price, volatility) {
+  const { highs, lows } = findSwings(candles, Math.max(2, candles.length - 100));
+  const tolerance = Math.max(volatility * 0.35, price * 0.0005);
+  const clusterPivots = (pivots, type, isRelevant) => {
+    const clusters = [];
+    for (const pivot of pivots) {
+      const cluster = clusters.find((item) => Math.abs(item.price - pivot.price) <= tolerance
+        && pivot.index - item.lastIndex >= 4);
+      if (cluster) {
+        cluster.items.push(pivot);
+        cluster.price = cluster.items.reduce((sum, item) => sum + item.price, 0) / cluster.items.length;
+        cluster.lastIndex = pivot.index;
+      } else {
+        clusters.push({ type, price: pivot.price, items: [pivot], lastIndex: pivot.index });
+      }
+    }
+    return clusters
+      .filter((cluster) => cluster.items.length >= 2 && isRelevant(cluster.price))
+      .map((cluster) => ({
+        type,
+        price: cluster.price,
+        low: Math.min(...cluster.items.map((item) => item.price)),
+        high: Math.max(...cluster.items.map((item) => item.price)),
+        touches: cluster.items.length,
+        tolerance,
+        distance: Math.abs(cluster.price - price),
+      }))
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, 2);
+  };
+  return [
+    ...clusterPivots(highs, "buy-side", (level) => level > price),
+    ...clusterPivots(lows, "sell-side", (level) => level < price),
+  ];
+}
+
+function analyze(candles, symbol, interval, source, market = {}) {
   if (candles.length < 60) throw new Error("Analysis ke liye kam se kam 60 candles zaroori hain.");
   const closes = candles.map((candle) => candle.close);
   const ema20 = ema(closes, 20);
@@ -145,7 +182,17 @@ function analyze(candles, symbol, interval, source) {
   const stop = direction === "LONG" ? entry - stopDistance : direction === "SHORT" ? entry + stopDistance : null;
   const sign = direction === "LONG" ? 1 : -1;
   const keyLevels = findKeyLevels(candles, entry, latestAtr);
-  return { candles, symbol, interval, source, closes, ema20, ema50, rsi: latestRsi, atr: latestAtr, entry, direction, stop, target1: stop === null ? null : entry + sign * stopDistance, target2: stop === null ? null : entry + sign * stopDistance * 2, keyLevels, time: candles[last].time };
+  return {
+    candles, symbol, interval, source, closes, ema20, ema50, rsi: latestRsi, atr: latestAtr, entry, direction, stop,
+    target1: stop === null ? null : entry + sign * stopDistance,
+    target2: stop === null ? null : entry + sign * stopDistance * 2,
+    keyLevels,
+    liquidityZones: findLiquidityZones(candles, entry, latestAtr),
+    time: candles[last].closeTime ?? candles[last].time,
+    livePrice: Number.isFinite(market.livePrice) ? market.livePrice : null,
+    fetchedAt: Number.isFinite(market.fetchedAt) ? market.fetchedAt : null,
+    livePriceError: market.livePriceError ?? null,
+  };
 }
 
 async function fetchMarket(symbol, interval) {
@@ -154,7 +201,7 @@ async function fetchMarket(symbol, interval) {
   let lastStatus = null;
   for (const baseUrl of marketEndpoints) {
     try {
-      const response = await fetch(`${baseUrl}/api/v3/klines?${query}`);
+      const response = await fetch(`${baseUrl}/api/v3/klines?${query}`, { cache: "no-store" });
       lastStatus = response.status;
       if (response.ok) {
         rows = await response.json();
@@ -175,7 +222,29 @@ async function fetchMarket(symbol, interval) {
   if (candles.some((candle) => !Number.isFinite(candle.close) || !Number.isFinite(candle.high) || !Number.isFinite(candle.low))) {
     throw new Error("Market data mein invalid candle mili.");
   }
-  return candles;
+  let livePrice = null;
+  let livePriceError = "Binance se live quote nahi mila.";
+  for (const baseUrl of marketEndpoints) {
+    try {
+      const response = await fetch(`${baseUrl}/api/v3/ticker/price?${new URLSearchParams({ symbol })}`, { cache: "no-store" });
+      if (!response.ok) {
+        livePriceError = `Live quote unavailable (HTTP ${response.status}).`;
+        continue;
+      }
+      const ticker = await response.json();
+      const price = Number(ticker.price);
+      if (!Number.isFinite(price) || price <= 0) {
+        livePriceError = "Binance ne invalid live quote bheja.";
+        continue;
+      }
+      livePrice = price;
+      livePriceError = null;
+      break;
+    } catch {
+      livePriceError = "Binance se live quote nahi mila; candle close abhi bhi available hai.";
+    }
+  }
+  return { candles, livePrice, livePriceError, fetchedAt: Date.now() };
 }
 
 function findSwings(candles, fromIndex = 2) {
@@ -406,14 +475,17 @@ function renderChart(analysis) {
   const visible20 = analysis.ema20.slice(start);
   const visible50 = analysis.ema50.slice(start);
   const visibleCandles = analysis.candles.slice(start);
+  const visibleZones = liquidityToggle.checked ? analysis.liquidityZones : [];
+  const livePrice = analysis.livePrice;
   const all = series.concat(visible20.filter(Number.isFinite), visible50.filter(Number.isFinite));
+  if (Number.isFinite(livePrice)) all.push(livePrice);
   const dataMin = Math.min(...all);
   const dataMax = Math.max(...all);
   const dataSpread = Math.max(dataMax - dataMin, dataMax * 0.001);
   const levels = [...analysis.keyLevels.supports, ...analysis.keyLevels.resistances]
     .filter((level) => level.price >= dataMin - dataSpread * 0.25 && level.price <= dataMax + dataSpread * 0.25);
-  const min = Math.min(dataMin, ...levels.map((level) => level.price));
-  const max = Math.max(dataMax, ...levels.map((level) => level.price));
+  const min = Math.min(dataMin, ...levels.map((level) => level.price), ...visibleZones.map((zone) => zone.low - zone.tolerance * 0.15));
+  const max = Math.max(dataMax, ...levels.map((level) => level.price), ...visibleZones.map((zone) => zone.high + zone.tolerance * 0.15));
   const spread = Math.max(max - min, max * 0.001);
   const left = 4;
   const right = Math.max(left + 1, width - 102);
@@ -459,6 +531,40 @@ function renderChart(analysis) {
   }
   drawSeries(visible20, "#a8f0c2", 1.4);
   drawSeries(visible50, "#eeb27c", 1.2);
+  for (const zone of visibleZones) {
+    const buySide = zone.type === "buy-side";
+    const zoneTop = y(zone.high + zone.tolerance * 0.15);
+    const zoneBottom = y(zone.low - zone.tolerance * 0.15);
+    context.fillStyle = buySide ? "#ff92921a" : "#72d9a01a";
+    context.fillRect(left, zoneTop, right - left, Math.max(2, zoneBottom - zoneTop));
+    context.save();
+    context.setLineDash([3, 4]);
+    context.strokeStyle = buySide ? "#ff9292" : "#72d9a0";
+    context.globalAlpha = 0.8;
+    context.beginPath();
+    context.moveTo(left, y(zone.price));
+    context.lineTo(right, y(zone.price));
+    context.stroke();
+    context.restore();
+    context.fillStyle = buySide ? "#ffb0a7" : "#a8f0c2";
+    context.font = "10px monospace";
+    context.textBaseline = "middle";
+    context.fillText(buySide ? "BSL" : "SSL", right + 7, y(zone.price));
+  }
+  if (Number.isFinite(livePrice)) {
+    context.save();
+    context.setLineDash([2, 3]);
+    context.strokeStyle = "#a7c7ff";
+    context.beginPath();
+    context.moveTo(left, y(livePrice));
+    context.lineTo(right, y(livePrice));
+    context.stroke();
+    context.restore();
+    context.fillStyle = "#a7c7ff";
+    context.font = "10px monospace";
+    context.textBaseline = "middle";
+    context.fillText(`LIVE ${money(livePrice)}`, right + 7, y(livePrice));
+  }
   for (const level of levels) {
     const lineY = y(level.price);
     const support = level.type === "support";
@@ -644,14 +750,17 @@ function renderFootprint(analysis, flow) {
 
 function renderAnalysis(analysis) {
   currentAnalysis = analysis;
+  document.querySelector("#chart-note").textContent = analysis.liquidityZones.length
+    ? `${analysis.liquidityZones.length} estimated BSL/SSL zones repeat swing points se mark hue; actual orders visible nahi hote.`
+    : "Recent candles mein repeat swing highs/lows nahi mile; isliye liquidity marker nahi hai. Actual orders visible nahi hote.";
   document.querySelector("#result-symbol").childNodes[0].textContent = analysis.symbol;
   document.querySelector("#result-timeframe").textContent = `· ${analysis.interval.toUpperCase()}`;
   const badge = document.querySelector("#data-badge");
   badge.textContent = analysis.source === "live" ? "BINANCE PUBLIC DATA" : "DEMO";
   badge.classList.toggle("live", analysis.source === "live");
   document.querySelector("#chart-updated").textContent = analysis.source === "live"
-    ? `Closed candle · ${new Date(analysis.time).toLocaleString()}`
-    : "Illustrative demo data";
+    ? `${analysis.livePrice === null ? analysis.livePriceError : `Live quote ${money(analysis.livePrice)}`} · Candle close ${money(analysis.entry)} at ${new Date(analysis.time).toLocaleString()} · fetched ${new Date(analysis.fetchedAt).toLocaleTimeString()}`
+    : "Illustrative demo data · live quote unavailable";
   document.querySelector("#metric-price").textContent = money(analysis.entry);
   document.querySelector("#metric-rsi").textContent = analysis.rsi.toFixed(1);
   document.querySelector("#metric-atr").textContent = money(analysis.atr);
@@ -723,9 +832,9 @@ form.addEventListener("submit", async (event) => {
     const symbol = extractSymbol(marketInput.value);
     const interval = timeframeInput.value;
     if (!intervals.has(interval)) throw new Error("Timeframe supported nahi hai.");
-    const candles = await fetchMarket(symbol, interval);
+    const market = await fetchMarket(symbol, interval);
     if (requestId !== analysisSequence) return;
-    const analysis = analyze(candles, symbol, interval, "live");
+    const analysis = analyze(market.candles, symbol, interval, "live", market);
     renderAnalysis(analysis);
     message.textContent = "";
     message.className = "form-message success";
@@ -948,8 +1057,8 @@ async function checkSetupAlerts() {
   const direction = document.querySelector("#alert-direction").value;
   try {
     const symbol = extractSymbol(pair);
-    const candles = await fetchMarket(symbol, interval);
-    const analysis = analyze(candles, symbol, interval, "live");
+    const market = await fetchMarket(symbol, interval);
+    const analysis = analyze(market.candles, symbol, interval, "live", market);
     const matchesDirection = direction === "BOTH" || analysis.direction === direction;
     if (analysis.direction !== "WAIT" && matchesDirection) {
       if (saveSetupAlert(analysis)) {
@@ -1145,10 +1254,14 @@ document.querySelectorAll(".chart-mode-button").forEach((button) => {
     });
     document.querySelector("#chart-price-legend").textContent = chartMode === "candles" ? "OHLC candle" : "Close";
     canvas.setAttribute("aria-label", chartMode === "candles"
-      ? "Candlestick chart with EMA, support and resistance levels"
-      : "Price chart with EMA, support and resistance levels");
+      ? "Candlestick chart with EMA, support, resistance, and liquidity zones"
+      : "Price chart with EMA, support, resistance, and liquidity zones");
     if (currentAnalysis) renderChart(currentAnalysis);
   });
+});
+
+liquidityToggle.addEventListener("change", () => {
+  if (currentAnalysis) renderChart(currentAnalysis);
 });
 
 document.querySelector("#concept-search").addEventListener("input", (event) => {
