@@ -243,6 +243,16 @@ select:focus,
 .flow-bar{
   box-shadow:0 7px 16px #00000020,inset 0 1px 0 #ffffff12;
 }
+.risk-rule-note{
+  margin:10px 0 0;
+  padding:10px 11px;
+  border:1px solid #a8f0c218;
+  border-radius:9px;
+  background:linear-gradient(145deg,#a8f0c208,#0b1319aa);
+  color:#91a19a;
+  font-size:9px;
+  line-height:1.6;
+}
 @media(max-width:600px){
   .panel:hover,
   .lesson-card:hover,

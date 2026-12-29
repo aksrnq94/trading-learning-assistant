@@ -32,7 +32,7 @@ The workflow in `.github/workflows/deploy.yml` publishes the static app from the
 
 - Binance public spot candles and aggregate trades only; no exchange credentials, order placement, or private account data.
 - Technical rules are educational examples, not predictions. Markets can move against any setup; verify data and levels before making decisions.
-- Stop/target examples use the most recently closed candle and a 1.5× ATR stop with a 2R target. A directional setup is shown only when EMA20/EMA50 and RSI rules align.
+- Stop/target examples use the most recently closed candle, a 1.5× ATR stop, and a final target at a minimum 2R. The app shows a directional setup/alert only when EMA20/EMA50 and RSI rules align and the nearest detected opposing support/resistance leaves at least 2R of room; otherwise it shows WAIT. The 1R level is an intermediate checkpoint, not a full-exit target. This approximate OHLC check cannot guarantee a realized 1:2 result; fees, slippage, gaps, and execution can change outcomes.
 - Support/resistance and BSL/SSL liquidity marks are approximate clusters of recent pivot highs/lows; the chart may show only levels close to the visible price range. Liquidity marks do not reveal actual resting orders.
 - Candle, double-top/bottom, head-and-shoulders, BOS, sweep, equal-swing, and FVG labels are OHLC heuristics; they do not verify institutional activity, unfilled orders, or a complete SMC/ICT methodology.
 - Footprint uses up to 10,000 Binance aggregate trades for the latest closed candle. A cap-limited sample is labeled partial; it is exchange-specific and does not show the full market, hidden orders, or exact participant identity.

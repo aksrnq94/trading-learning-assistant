@@ -12,6 +12,7 @@ const screenshotPreview = document.querySelector("#screenshot-preview");
 const liquidityToggle = document.querySelector("#liquidity-toggle");
 const marketEndpoints = ["https://api.binance.com", "https://api.binance.us", "https://api1.binance.com"];
 const footprintRows = document.querySelector("#footprint-rows");
+const MIN_REWARD_RISK_RATIO = 2;
 let chartMode = "line";
 let currentAnalysis = null;
 let screenshotUrl = null;
@@ -165,6 +166,22 @@ function findLiquidityZones(candles, price, volatility) {
   ];
 }
 
+function minimumRewardRisk(entry, stopDistance, direction, keyLevels) {
+  const opposingLevel = direction === "LONG"
+    ? keyLevels.resistances[0]
+    : direction === "SHORT"
+      ? keyLevels.supports[0]
+      : null;
+  const availableRewardRisk = opposingLevel
+    ? Math.abs(opposingLevel.price - entry) / stopDistance
+    : Infinity;
+  return {
+    opposingLevel,
+    availableRewardRisk,
+    meetsMinimum: availableRewardRisk >= MIN_REWARD_RISK_RATIO,
+  };
+}
+
 function analyze(candles, symbol, interval, source, market = {}) {
   if (candles.length < 60) throw new Error("Analysis ke liye kam se kam 60 candles zaroori hain.");
   const closes = candles.map((candle) => candle.close);
@@ -176,17 +193,20 @@ function analyze(candles, symbol, interval, source, market = {}) {
   if (latestRsi === null || latestAtr === null) throw new Error("Indicators calculate nahi ho sake. Doosra timeframe try karein.");
   const isBullish = ema20[last] > ema50[last] && latestRsi >= 50 && latestRsi < 70;
   const isBearish = ema20[last] < ema50[last] && latestRsi <= 50 && latestRsi > 30;
-  const direction = isBullish ? "LONG" : isBearish ? "SHORT" : "WAIT";
+  const candidateDirection = isBullish ? "LONG" : isBearish ? "SHORT" : "WAIT";
   const entry = closes[last];
   const stopDistance = latestAtr * 1.5;
+  const keyLevels = findKeyLevels(candles, entry, latestAtr);
+  const rewardRisk = minimumRewardRisk(entry, stopDistance, candidateDirection, keyLevels);
+  const direction = candidateDirection !== "WAIT" && !rewardRisk.meetsMinimum ? "WAIT" : candidateDirection;
   const stop = direction === "LONG" ? entry - stopDistance : direction === "SHORT" ? entry + stopDistance : null;
   const sign = direction === "LONG" ? 1 : -1;
-  const keyLevels = findKeyLevels(candles, entry, latestAtr);
   return {
-    candles, symbol, interval, source, closes, ema20, ema50, rsi: latestRsi, atr: latestAtr, entry, direction, stop,
+    candles, symbol, interval, source, closes, ema20, ema50, rsi: latestRsi, atr: latestAtr, entry, direction, candidateDirection, stop,
     target1: stop === null ? null : entry + sign * stopDistance,
-    target2: stop === null ? null : entry + sign * stopDistance * 2,
+    target2: stop === null ? null : entry + sign * stopDistance * MIN_REWARD_RISK_RATIO,
     keyLevels,
+    rewardRisk,
     liquidityZones: findLiquidityZones(candles, entry, latestAtr),
     time: candles[last].closeTime ?? candles[last].time,
     livePrice: Number.isFinite(market.livePrice) ? market.livePrice : null,
@@ -612,6 +632,15 @@ function renderReasoning(analysis) {
       title: `ATR-based risk distance ${money(analysis.atr * 1.5)}`,
       detail: `Example stop distance 1.5 × ATR (${money(analysis.atr)}) se nikala gaya hai; volatility badalne par yeh bhi badalta hai.`,
     },
+    {
+      passed: analysis.candidateDirection === "WAIT" || analysis.rewardRisk.meetsMinimum,
+      title: `Minimum reward:risk 1:${MIN_REWARD_RISK_RATIO}`,
+      detail: analysis.candidateDirection === "WAIT"
+        ? "Directional setup nahi hai, isliye reward:risk entry nahi dikhayi gayi."
+        : analysis.rewardRisk.meetsMinimum
+          ? `2R target nearest detected opposing level se pehle hai${analysis.rewardRisk.opposingLevel ? ` (${analysis.rewardRisk.availableRewardRisk.toFixed(1)}R tak room)` : ""}. Levels approximate hain.`
+          : `Nearest opposing level sirf ${analysis.rewardRisk.availableRewardRisk.toFixed(1)}R door hai; minimum 2R nahi milta, isliye WAIT.`,
+    },
   ];
   const nearestResistance = analysis.keyLevels.resistances[0];
   const nearestSupport = analysis.keyLevels.supports[0];
@@ -774,14 +803,22 @@ function renderAnalysis(analysis) {
   const reason = document.querySelector("#setup-reason");
   label.className = "setup-label";
   setupIcon.textContent = analysis.direction === "WAIT" ? "◎" : analysis.direction === "LONG" ? "↗" : "↘";
-  label.textContent = analysis.direction === "WAIT" ? "WAIT / NO SETUP" : `${analysis.direction} BIAS · RULES ALIGNED`;
+  label.textContent = analysis.direction === "WAIT"
+    ? analysis.candidateDirection !== "WAIT" ? "WAIT · MIN 1:2 R:R NOT MET" : "WAIT / NO SETUP"
+    : `${analysis.direction} BIAS · MIN 1:2 R:R`;
   if (analysis.direction !== "WAIT") label.classList.add(analysis.direction === "LONG" ? "bullish" : "bearish");
-  setupTitle.textContent = analysis.direction === "LONG" ? "Bullish momentum aligned" : analysis.direction === "SHORT" ? "Bearish momentum aligned" : "Rules align nahi hue";
+  setupTitle.textContent = analysis.direction === "LONG"
+    ? "Bullish momentum · 1:2 target available"
+    : analysis.direction === "SHORT"
+      ? "Bearish momentum · 1:2 target available"
+      : analysis.candidateDirection !== "WAIT" ? "1:2 reward-risk space nahi mila" : "Rules align nahi hue";
   reason.textContent = analysis.direction === "LONG"
     ? `EMA 20 (${money(analysis.ema20.at(-1))}) EMA 50 (${money(analysis.ema50.at(-1))}) ke upar hai aur RSI ${analysis.rsi.toFixed(1)} hai. Yeh rule-based bullish context hai — confirmation nahi.`
     : analysis.direction === "SHORT"
       ? `EMA 20 (${money(analysis.ema20.at(-1))}) EMA 50 (${money(analysis.ema50.at(-1))}) ke neeche hai aur RSI ${analysis.rsi.toFixed(1)} hai. Yeh rule-based bearish context hai — confirmation nahi.`
-      : `EMA trend aur RSI (${analysis.rsi.toFixed(1)}) ek saath directional setup support nahi karte. Behtar ho sakta hai wait karein; zabardasti entry nahi.`;
+      : analysis.candidateDirection !== "WAIT"
+        ? `Nearest opposing swing level minimum 1:${MIN_REWARD_RISK_RATIO} target se pehle hai. 1:2 space na mile to app setup ko WAIT rakhta hai.`
+        : `EMA trend aur RSI (${analysis.rsi.toFixed(1)}) ek saath directional setup support nahi karte. Behtar ho sakta hai wait karein; zabardasti entry nahi.`;
   renderReasoning(analysis);
   const support = analysis.keyLevels.supports[0];
   const resistance = analysis.keyLevels.resistances[0];
