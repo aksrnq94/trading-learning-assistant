@@ -7,12 +7,14 @@ const context = canvas.getContext("2d");
 const saveButton = document.querySelector("#save-trade");
 const journalRows = document.querySelector("#journal-rows");
 const emptyJournal = document.querySelector("#journal-empty");
+const journalMessage = document.querySelector("#journal-message");
 const screenshotInput = document.querySelector("#screenshot-input");
 const screenshotPreview = document.querySelector("#screenshot-preview");
 const liquidityToggle = document.querySelector("#liquidity-toggle");
 const marketEndpoints = ["https://api.binance.com", "https://api.binance.us", "https://api1.binance.com"];
 const footprintRows = document.querySelector("#footprint-rows");
 const MIN_REWARD_RISK_RATIO = 2;
+const liveQuotes = new Map();
 let chartMode = "line";
 let currentAnalysis = null;
 let screenshotUrl = null;
@@ -20,6 +22,7 @@ let analysisSequence = 0;
 let alertTimer = null;
 let alertMonitoring = false;
 let lastAlertCandleTime = null;
+let journalRefreshBusy = false;
 
 const intervals = new Set(["15m", "1h", "4h", "1d"]);
 const money = (value) => Number.isFinite(value) ? value.toLocaleString("en-US", { maximumFractionDigits: value < 1 ? 6 : 2 }) : "—";
@@ -182,6 +185,16 @@ function minimumRewardRisk(entry, stopDistance, direction, keyLevels) {
   };
 }
 
+function quoteAsset(symbol) {
+  return ["USDT", "USDC", "FDUSD", "BUSD", "EUR", "BTC", "ETH", "BNB", "TRY"]
+    .find((asset) => symbol.endsWith(asset)) || "QUOTE";
+}
+
+function tradePnl(entry, price, quantity, direction) {
+  if (![entry, price, quantity].every((value) => Number.isFinite(value) && value > 0)) return null;
+  return (direction === "SHORT" ? entry - price : price - entry) * quantity;
+}
+
 function analyze(candles, symbol, interval, source, market = {}) {
   if (candles.length < 60) throw new Error("Analysis ke liye kam se kam 60 candles zaroori hain.");
   const closes = candles.map((candle) => candle.close);
@@ -243,28 +256,33 @@ async function fetchMarket(symbol, interval) {
     throw new Error("Market data mein invalid candle mili.");
   }
   let livePrice = null;
-  let livePriceError = "Binance se live quote nahi mila.";
+  let livePriceError = null;
+  try {
+    livePrice = await fetchLivePrice(symbol);
+  } catch (error) {
+    livePriceError = error instanceof Error ? error.message : "Binance se live quote nahi mila; candle close abhi bhi available hai.";
+  }
+  return { candles, livePrice, livePriceError, fetchedAt: Date.now() };
+}
+
+async function fetchLivePrice(symbol) {
+  let lastStatus = null;
   for (const baseUrl of marketEndpoints) {
     try {
       const response = await fetch(`${baseUrl}/api/v3/ticker/price?${new URLSearchParams({ symbol })}`, { cache: "no-store" });
       if (!response.ok) {
-        livePriceError = `Live quote unavailable (HTTP ${response.status}).`;
+        lastStatus = response.status;
         continue;
       }
       const ticker = await response.json();
       const price = Number(ticker.price);
-      if (!Number.isFinite(price) || price <= 0) {
-        livePriceError = "Binance ne invalid live quote bheja.";
-        continue;
-      }
-      livePrice = price;
-      livePriceError = null;
-      break;
-    } catch {
-      livePriceError = "Binance se live quote nahi mila; candle close abhi bhi available hai.";
+      if (!Number.isFinite(price) || price <= 0) throw new Error("Binance ne invalid live quote bheja.");
+      return price;
+    } catch (error) {
+      if (error instanceof Error && error.message === "Binance ne invalid live quote bheja.") throw error;
     }
   }
-  return { candles, livePrice, livePriceError, fetchedAt: Date.now() };
+  throw new Error(lastStatus ? `Live quote unavailable (HTTP ${lastStatus}).` : "Binance se live quote nahi mila.");
 }
 
 function findSwings(candles, fromIndex = 2) {
@@ -537,14 +555,40 @@ function renderChart(analysis) {
       const color = bullish ? "#a8f0c2" : "#ff8585";
       const openY = y(candle.open);
       const closeY = y(candle.close);
+      const bodyLeft = center - candleWidth / 2;
+      const bodyTop = Math.min(openY, closeY);
+      const bodyHeight = Math.max(1, Math.abs(closeY - openY));
+      const depth = Math.max(1, Math.min(3, candleWidth * 0.45));
       context.strokeStyle = color;
-      context.fillStyle = color;
       context.lineWidth = 1;
       context.beginPath();
       context.moveTo(center, y(candle.high));
       context.lineTo(center, y(candle.low));
       context.stroke();
-      context.fillRect(center - candleWidth / 2, Math.min(openY, closeY), candleWidth, Math.max(1, Math.abs(closeY - openY)));
+      context.fillStyle = bullish ? "#478b68" : "#a84452";
+      context.beginPath();
+      context.moveTo(bodyLeft + candleWidth, bodyTop);
+      context.lineTo(bodyLeft + candleWidth + depth, bodyTop - depth);
+      context.lineTo(bodyLeft + candleWidth + depth, bodyTop + bodyHeight - depth);
+      context.lineTo(bodyLeft + candleWidth, bodyTop + bodyHeight);
+      context.closePath();
+      context.fill();
+      const bodyGradient = context.createLinearGradient(bodyLeft, 0, bodyLeft + candleWidth, 0);
+      bodyGradient.addColorStop(0, bullish ? "#65b88a" : "#d95d69");
+      bodyGradient.addColorStop(0.35, color);
+      bodyGradient.addColorStop(1, bullish ? "#6fc794" : "#ed6c78");
+      context.fillStyle = bodyGradient;
+      context.fillRect(bodyLeft, bodyTop, candleWidth, bodyHeight);
+      context.fillStyle = bullish ? "#d1ffe1" : "#ffc3c6";
+      context.fillRect(bodyLeft, bodyTop, Math.max(1, candleWidth * 0.18), bodyHeight);
+      context.fillStyle = bullish ? "#d1ffe155" : "#ffc3c655";
+      context.beginPath();
+      context.moveTo(bodyLeft, bodyTop);
+      context.lineTo(bodyLeft + depth, bodyTop - depth);
+      context.lineTo(bodyLeft + candleWidth + depth, bodyTop - depth);
+      context.lineTo(bodyLeft + candleWidth, bodyTop);
+      context.closePath();
+      context.fill();
     });
   } else {
     drawSeries(series, "#d4e2dc", 1.5);
@@ -1173,6 +1217,133 @@ function writeJournal(entries) {
   }
 }
 
+function formatPnlTotals(totals) {
+  if (!totals.size) return "";
+  return [...totals.entries()]
+    .map(([asset, value]) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${money(Math.abs(value))} ${asset}`)
+    .join(" · ");
+}
+
+function updateJournalDashboard(entries = readJournal()) {
+  const openTrades = entries.filter((entry) => entry.status === "Open");
+  const closedTrades = entries.filter((entry) => ["Win", "Loss"].includes(entry.status));
+  const openTotals = new Map();
+  const closedTotals = new Map();
+  let openPnlPending = false;
+  let closedPnlPending = false;
+  for (const entry of openTrades) {
+    const price = liveQuotes.get(entry.symbol);
+    const pnl = Number.isFinite(price)
+      ? tradePnl(Number(entry.fillEntry), price, Number(entry.quantity), entry.direction)
+      : null;
+    if (pnl !== null) {
+      const asset = quoteAsset(entry.symbol);
+      openTotals.set(asset, (openTotals.get(asset) || 0) + pnl);
+    } else openPnlPending = true;
+  }
+  for (const entry of closedTrades) {
+    const pnl = tradePnl(Number(entry.fillEntry), Number(entry.exitPrice), Number(entry.quantity), entry.direction);
+    if (pnl === null) {
+      closedPnlPending = true;
+      continue;
+    }
+    const asset = quoteAsset(entry.symbol);
+    closedTotals.set(asset, (closedTotals.get(asset) || 0) + pnl);
+  }
+  document.querySelector("#dashboard-open-count").textContent = String(openTrades.length);
+  const openPnlText = formatPnlTotals(openTotals);
+  const closedPnlText = formatPnlTotals(closedTotals);
+  document.querySelector("#dashboard-open-pnl").textContent = openPnlText
+    ? `${openPnlText}${openPnlPending ? " · partial" : ""}`
+    : (openTrades.length ? "Entry/qty/quote pending" : "—");
+  document.querySelector("#dashboard-closed-pnl").textContent = closedPnlText
+    ? `${closedPnlText}${closedPnlPending ? " · partial" : ""}`
+    : (closedPnlPending ? "Fill/exit/qty needed" : "—");
+  const openPnlElement = document.querySelector("#dashboard-open-pnl");
+  const closedPnlElement = document.querySelector("#dashboard-closed-pnl");
+  openPnlElement.classList.toggle("pnl-negative", [...openTotals.values()].some((value) => value < 0));
+  openPnlElement.classList.toggle("pnl-positive", openTotals.size > 0 && [...openTotals.values()].every((value) => value >= 0));
+  closedPnlElement.classList.toggle("pnl-negative", [...closedTotals.values()].some((value) => value < 0));
+  closedPnlElement.classList.toggle("pnl-positive", closedTotals.size > 0 && [...closedTotals.values()].every((value) => value >= 0));
+  for (const cell of journalRows.querySelectorAll("[data-journal-pnl]")) {
+    const entry = entries.find((item) => String(item.id) === cell.dataset.journalPnl);
+    if (!entry || !["Open", "Win", "Loss"].includes(entry.status)) {
+      cell.textContent = "—";
+      cell.className = "trade-pnl";
+      continue;
+    }
+    const price = entry.status === "Open" ? liveQuotes.get(entry.symbol) : Number(entry.exitPrice);
+    const pnl = tradePnl(Number(entry.fillEntry), Number(price), Number(entry.quantity), entry.direction);
+    if (pnl === null) {
+      if (Number(entry.fillEntry) <= 0 || Number(entry.quantity) <= 0) {
+        cell.textContent = "Fill/qty needed";
+      } else if (entry.status === "Open") {
+        cell.textContent = typeof liveQuotes.get(entry.symbol) === "object" ? "Quote unavailable" : "Live quote pending";
+      } else {
+        cell.textContent = "Exit needed";
+      }
+      cell.className = "trade-pnl";
+      continue;
+    }
+    const unit = quoteAsset(entry.symbol);
+    cell.textContent = `${pnl > 0 ? "+" : pnl < 0 ? "−" : ""}${money(Math.abs(pnl))} ${unit}`;
+    cell.className = `trade-pnl ${pnl < 0 ? "pnl-negative" : "pnl-positive"}`;
+  }
+}
+
+async function refreshJournalQuotes() {
+  if (journalRefreshBusy) return;
+  const symbols = [...new Set(readJournal()
+    .filter((entry) => entry.status === "Open")
+    .map((entry) => entry.symbol))];
+  if (!symbols.length) {
+    updateJournalDashboard();
+    document.querySelector("#journal-market-updated").textContent = "Live P&L ke liye journal mein ek trade ko Open mark karein.";
+    return;
+  }
+  journalRefreshBusy = true;
+  try {
+    const results = await Promise.all(symbols.map(async (symbol) => {
+      try {
+        return [symbol, await fetchLivePrice(symbol)];
+      } catch (error) {
+        return [symbol, { error: error instanceof Error ? error.message : "Live quote unavailable." }];
+      }
+    }));
+    liveQuotes.clear();
+    for (const [symbol, result] of results) {
+      liveQuotes.set(symbol, result);
+    }
+    updateJournalDashboard();
+    const failed = results.filter(([, result]) => typeof result !== "number").length;
+    document.querySelector("#journal-market-updated").textContent = failed
+      ? `Live quotes: ${symbols.length - failed}/${symbols.length} pairs · ${new Date().toLocaleTimeString()} · unavailable quotes par P&L calculate nahi hoga.`
+      : `Live quotes updated ${new Date().toLocaleTimeString()} · har minute refresh.`;
+  } finally {
+    journalRefreshBusy = false;
+  }
+}
+
+function journalNumberInput(entry, key, label) {
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = "0";
+  input.step = "any";
+  input.className = "journal-number";
+  input.value = Number.isFinite(Number(entry[key])) && Number(entry[key]) > 0 ? String(entry[key]) : "";
+  input.placeholder = "—";
+  input.setAttribute("aria-label", `${entry.symbol} ${label}`);
+  input.addEventListener("change", () => {
+    const value = Number(input.value);
+    const updated = readJournal();
+    const match = updated.find((item) => String(item.id) === String(entry.id));
+    if (!match) return;
+    match[key] = input.value && Number.isFinite(value) && value > 0 ? value : null;
+    if (writeJournal(updated)) updateJournalDashboard(updated);
+  });
+  return input;
+}
+
 function renderJournal() {
   const entries = readJournal();
   journalRows.replaceChildren();
@@ -1186,10 +1357,19 @@ function renderJournal() {
       if (index === 1) cell.className = entry.direction === "LONG" ? "bias-long" : "bias-short";
       row.append(cell);
     }
+    for (const key of ["fillEntry", "exitPrice", "quantity"]) {
+      const cell = document.createElement("td");
+      cell.append(journalNumberInput(entry, key, key === "fillEntry" ? "actual fill entry" : key === "exitPrice" ? "exit price" : "quantity"));
+      row.append(cell);
+    }
+    const pnlCell = document.createElement("td");
+    pnlCell.dataset.journalPnl = String(entry.id);
+    pnlCell.className = "trade-pnl";
+    row.append(pnlCell);
     const statusCell = document.createElement("td");
     const status = document.createElement("select");
     status.className = "status-select";
-    for (const optionValue of ["Planned", "Open", "Win", "Loss", "Skipped"]) {
+    for (const optionValue of ["Planned", "Open", "Closed", "Win", "Loss", "Skipped"]) {
       const option = document.createElement("option");
       option.value = optionValue;
       option.textContent = optionValue;
@@ -1198,8 +1378,29 @@ function renderJournal() {
     }
     status.addEventListener("change", () => {
       const updated = readJournal();
-      const match = updated.find((item) => item.id === entry.id);
-      if (match) { match.status = status.value; writeJournal(updated); }
+      const match = updated.find((item) => String(item.id) === String(entry.id));
+      if (!match) return;
+      const nextStatus = status.value;
+      const hasEntryAndQuantity = Number(match.fillEntry) > 0 && Number(match.quantity) > 0;
+      if (nextStatus === "Open" && !hasEntryAndQuantity) {
+        status.value = entry.status;
+        journalMessage.textContent = "Open karne se pehle actual fill entry aur quantity enter karein.";
+        journalMessage.className = "form-message error";
+        return;
+      }
+      if (["Closed", "Win", "Loss"].includes(nextStatus) && (!hasEntryAndQuantity || Number(match.exitPrice) <= 0)) {
+        status.value = entry.status;
+        journalMessage.textContent = "Trade close karne se pehle actual fill entry, exit price aur quantity enter karein.";
+        journalMessage.className = "form-message error";
+        return;
+      }
+      match.status = ["Closed", "Win", "Loss"].includes(nextStatus)
+        ? tradePnl(Number(match.fillEntry), Number(match.exitPrice), Number(match.quantity), match.direction) >= 0 ? "Win" : "Loss"
+        : nextStatus;
+      if (["Win", "Loss"].includes(match.status)) match.closedAt = new Date().toISOString();
+      journalMessage.textContent = "";
+      journalMessage.className = "form-message";
+      if (writeJournal(updated)) renderJournal();
     });
     statusCell.append(status);
     row.append(statusCell);
@@ -1216,12 +1417,25 @@ function renderJournal() {
     row.append(actionCell);
     journalRows.append(row);
   }
+  updateJournalDashboard(entries);
+  void refreshJournalQuotes();
 }
 
 saveButton.addEventListener("click", () => {
   if (!currentAnalysis || currentAnalysis.direction === "WAIT") return;
   const entries = readJournal();
-  entries.unshift({ ...currentAnalysis, candles: undefined, closes: undefined, ema20: undefined, ema50: undefined, id: `${Date.now()}-${Math.random().toString(16).slice(2)}`, status: "Planned" });
+  entries.unshift({
+    ...currentAnalysis,
+    candles: undefined,
+    closes: undefined,
+    ema20: undefined,
+    ema50: undefined,
+    fillEntry: null,
+    exitPrice: null,
+    quantity: null,
+    id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    status: "Planned",
+  });
   if (writeJournal(entries)) {
     renderJournal();
     message.textContent = "Setup paper journal mein save hua.";
@@ -1245,13 +1459,25 @@ document.querySelector("#export-journal").addEventListener("click", () => {
     document.querySelector("#journal").scrollIntoView({ behavior: "smooth" });
     return;
   }
-  const header = ["Pair", "Bias", "Entry", "Stop", "Target", "Status"];
+  const header = ["Pair", "Bias", "Plan Entry", "Fill Entry", "Stop", "Target", "Exit Price", "Quantity", "PnL", "Quote Asset", "Status"];
   const rows = entries.map((entry) => [
     entry.symbol,
     entry.direction,
     entry.entry,
+    entry.fillEntry,
     entry.stop,
     entry.target2,
+    entry.exitPrice,
+    entry.quantity,
+    tradePnl(
+      Number(entry.fillEntry),
+      entry.status === "Open"
+        ? Number(liveQuotes.get(entry.symbol))
+        : ["Win", "Loss"].includes(entry.status) ? Number(entry.exitPrice) : null,
+      Number(entry.quantity),
+      entry.direction,
+    ),
+    quoteAsset(entry.symbol),
     entry.status,
   ]);
   const csv = [header, ...rows]
@@ -1336,6 +1562,7 @@ document.querySelector("#clear-alerts").addEventListener("click", () => {
 
 window.addEventListener("resize", () => { if (currentAnalysis) renderChart(currentAnalysis); });
 renderJournal();
+window.setInterval(refreshJournalQuotes, 60_000);
 renderAlertFeed();
 renderAnalysis(analyze(demoCandles(), "BTCUSDT", "1h", "demo"));
 resetFootprint("Demo candles mein actual Binance trade-level data nahi hota. Live analysis chalayein.", "DEMO ONLY");

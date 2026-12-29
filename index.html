@@ -225,7 +225,7 @@
           <article class="lesson-card" data-concept="choch change of character market structure"><span class="lesson-number">03</span><h3>CHoCH · Change of Character</h3><p>Existing swing sequence ke opposite pehla meaningful break possible behavior shift ka clue ho sakta hai; reversal ki guarantee nahi.</p><span class="lesson-tag">SMC · STRUCTURE</span></article>
           <article class="lesson-card" data-concept="liquidity buy side sell side bsl ssl"><span class="lesson-number">04</span><h3>Buy-side / Sell-side liquidity</h3><p>Visible swing highs ke upar buy stops aur swing lows ke neeche sell stops cluster ho sakte hain. Chart se exact orders ya unki quantity nahi dikhti.</p><span class="lesson-tag">ICT · LIQUIDITY</span></article>
           <article class="lesson-card" data-concept="equal highs equal lows liquidity pool"><span class="lesson-number">05</span><h3>Equal highs / equal lows</h3><p>Milte-julte swing points par traders liquidity pools mark karte hain. Levels approximate hote hain; har equal high/low sweep nahi hota.</p><span class="lesson-tag">ICT · LIQUIDITY</span></article>
-          <article class="lesson-card" data-concept="liquidity sweep stop run fakeout"><span class="lesson-number">06</span><h3>Liquidity sweep</h3><p>Price swing ke paar jaakar wapas range mein close kare to ise sweep ke roop mein padha ja sakta hai. Is app ka tag OHLC candles ka heuristic hai.</p><span class="lesson-tag">ICT · LIQUIDITY</span></article>
+          <article class="lesson-card" data-concept="liquidity sweep stop run fakeout stop loss"><span class="lesson-number">06</span><h3>Liquidity sweep</h3><p>Price swing ke paar jaakar wapas range mein close kare to sweep candidate ho sakta hai; ek se zyada sweep stop-loss ke galat hone ka proof nahi. Stop ko trade invalidation level ke bahar buffer ke saath plan karein, size ko risk ke hisaab se rakhein. App ka tag OHLC heuristic hai.</p><span class="lesson-tag">ICT · LIQUIDITY</span></article>
           <article class="lesson-card" data-concept="order block ob smc"><span class="lesson-number">07</span><h3>Order block</h3><p>SMC traders displacement se pehle ki opposite candle ko possible order-block zone kehte hain. Candle se institutional orders prove nahi hote.</p><span class="lesson-tag">SMC · ZONES</span></article>
           <article class="lesson-card" data-concept="fair value gap fvg imbalance"><span class="lesson-number">08</span><h3>Fair Value Gap · FVG</h3><p>3-candle sequence mein candle 1 ka high aur candle 3 ka low overlap na kare to bullish gap; ulta ho to bearish gap. Ye price inefficiency ka chart shorthand hai.</p><span class="lesson-tag">ICT · IMBALANCE</span></article>
           <article class="lesson-card" data-concept="premium discount equilibrium dealing range"><span class="lesson-number">09</span><h3>Premium / Discount</h3><p>Ek selected dealing range ke 50% midpoint se upar premium aur neeche discount kaha jata hai. Range ka chunav subjective hota hai.</p><span class="lesson-tag">ICT · RANGE</span></article>
@@ -250,8 +250,15 @@
           </div>
         </div>
         <div class="panel journal-panel">
-          <p class="journal-intro">Sirf practice log — koi real order place nahi hota. Entries isi browser mein save hoti hain.</p>
-          <div class="journal-table-wrap"><table><thead><tr><th>PAIR</th><th>BIAS</th><th>ENTRY</th><th>STOP</th><th>TARGET</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="journal-rows"></tbody></table></div>
+          <p class="journal-intro">Sirf practice log — koi real order place nahi hota. Open karte waqt actual fill price aur quantity enter karein. Live P&amp;L Binance spot quote par estimate hai; page khula rehne par har minute refresh hota hai.</p>
+          <div class="journal-dashboard" id="journal-dashboard">
+            <article><span>OPEN TRADES</span><strong id="dashboard-open-count">0</strong><small>Active paper positions</small></article>
+            <article><span>UNREALIZED P&amp;L</span><strong id="dashboard-open-pnl">—</strong><small>Live quote · quote currency</small></article>
+            <article><span>CLOSED P&amp;L</span><strong id="dashboard-closed-pnl">—</strong><small>Actual exit price required</small></article>
+          </div>
+          <p id="journal-message" class="form-message" role="status" aria-live="polite"></p>
+          <p id="journal-market-updated" class="journal-market-updated">Live prices abhi load nahi hue.</p>
+          <div class="journal-table-wrap"><table><thead><tr><th>PAIR</th><th>BIAS</th><th>PLAN ENTRY</th><th>FILL ENTRY</th><th>STOP</th><th>2R TARGET</th><th>EXIT</th><th>QTY</th><th>P&amp;L</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody id="journal-rows"></tbody></table></div>
           <p id="journal-empty" class="empty-state">Abhi journal khaali hai. Analysis ke baad ek setup save karke practice shuru karein.</p>
         </div>
       </section>

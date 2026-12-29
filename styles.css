@@ -267,3 +267,25 @@ select:focus,
 .alert-section{padding-top:44px;scroll-margin-top:88px}.alert-layout{display:grid;grid-template-columns:minmax(260px,.72fr) minmax(0,1.28fr);gap:14px}.alert-control-card,.alert-feed-card{padding:20px}.alert-status-line{display:flex;align-items:flex-start;gap:10px;margin-bottom:16px;padding:12px;border:1px solid #2b3b35;border-radius:9px;background:#101916}.alert-status-line>div{display:grid;gap:2px}.alert-status-line strong{font-size:12px;color:#dce7e1}.alert-status-line small{color:#87978f;font-size:9px;line-height:1.5}.alert-status-dot{width:9px;height:9px;margin-top:4px;border-radius:50%;background:#59645f;flex:none}.alert-status-dot.active{background:var(--green);box-shadow:0 0 12px #a8f0c280}.alert-control-card label{display:block;margin:11px 0 6px;font-size:11px;color:#b7c1bf}.alert-control-card .input-with-icon{margin-bottom:0}.alert-control-card select{margin-bottom:0}.alert-control-card .analyze-button{margin-top:12px}.alert-control-card .secondary-button{margin-top:8px}.alert-feed-header{display:flex;align-items:flex-start;justify-content:space-between}.alert-feed-header .eyebrow{margin-bottom:4px}.alert-feed-header h3{margin:0;font:700 16px var(--display)}.alert-feed{display:grid;gap:10px;margin-top:12px}.alert-feed-item{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:8px 14px;padding:13px;border:1px solid #26343d;border-radius:9px;background:#0d151b}.alert-feed-item.long{border-left:3px solid var(--green)}.alert-feed-item.short{border-left:3px solid var(--red)}.alert-feed-heading{display:grid;gap:3px}.alert-feed-heading strong{font:700 12px var(--mono);color:#dce7e1}.alert-feed-heading span{color:#7d8c86;font-size:9px}.alert-feed-item p{margin:3px 0 0;color:#95a39d;font-size:10px}.alert-feed-item img{grid-row:1/4;grid-column:2;width:210px;aspect-ratio:900/520;object-fit:cover;border:1px solid #2b3a42;border-radius:7px}.alert-feed-item .text-button{justify-self:start;padding:4px 0}
 @media(max-width:800px){.alert-layout{grid-template-columns:1fr}.alert-feed-item{grid-template-columns:minmax(0,1fr) 180px}.alert-feed-item img{width:180px}}
 @media(max-width:600px){.alert-section{padding-top:36px}.alert-control-card,.alert-feed-card{padding:15px}.alert-feed-item{grid-template-columns:1fr}.alert-feed-item img{grid-row:auto;grid-column:auto;width:100%}}
+.journal-dashboard{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin:17px 0 8px}
+.journal-dashboard>article{display:grid;gap:5px;min-width:0;padding:14px 15px;border:1px solid #ffffff12;border-radius:12px;background:linear-gradient(145deg,#17232bcc,#0c141bcc);box-shadow:inset 0 1px 0 #ffffff0c,0 12px 24px #00000028;animation:dashboard-rise .45s ease both}
+.journal-dashboard>article:nth-child(2){animation-delay:.08s}
+.journal-dashboard>article:nth-child(3){animation-delay:.16s}
+.journal-dashboard>article>span{color:#87978f;font:9px var(--mono);letter-spacing:.8px}
+.journal-dashboard>article>strong{overflow-wrap:anywhere;color:#e5eee9;font:600 16px var(--mono)}
+.journal-dashboard>article>small{color:#75847d;font-size:9px}
+.journal-dashboard .pnl-positive,.trade-pnl.pnl-positive{color:var(--green)}
+.journal-dashboard .pnl-negative,.trade-pnl.pnl-negative{color:var(--red)}
+.journal-market-updated{min-height:17px;margin:6px 0 8px;color:#82928a;font:9px/1.5 var(--mono)}
+.journal-table-wrap table{min-width:1040px}
+.journal-number{width:91px;min-width:76px;padding:7px 8px;border:1px solid #33443d;border-radius:7px;background:#0a1219;color:#e6eee9;font:10px var(--mono);box-shadow:inset 2px 2px 5px #00000035}
+.journal-number:focus{border-color:#a8f0c275;outline:2px solid #a8f0c220}
+.trade-pnl{min-width:120px;color:#819089;font:10px var(--mono)}
+.chart-wrap{perspective:1000px}
+.chart-wrap canvas{transform:perspective(1000px) rotateX(1.2deg);transform-origin:center bottom;filter:drop-shadow(0 8px 8px #0000001a)}
+.hero-card{animation:card-hover 5.5s ease-in-out infinite}
+@keyframes dashboard-rise{from{opacity:0;transform:translateY(9px) rotateX(2deg)}to{opacity:1;transform:translateY(0) rotateX(0)}}
+@keyframes card-hover{0%,100%{transform:perspective(700px) rotateY(-4deg) rotateZ(1deg) translateY(0)}50%{transform:perspective(700px) rotateY(-2deg) rotateZ(.5deg) translateY(-7px)}}
+@media(max-width:800px){.journal-dashboard{grid-template-columns:1fr}.journal-dashboard>article{padding:12px 14px}}
+@media(max-width:600px){.journal-dashboard>article>strong{font-size:14px}.journal-number{width:82px}.chart-wrap canvas{transform:perspective(800px) rotateX(.6deg)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
